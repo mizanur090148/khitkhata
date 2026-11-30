@@ -380,7 +380,7 @@ class KnitKhataDomainService
             $operator = $mcLogs?->last()?->operator_name ?? ($assignedEmployees[$m->code] ?? ($allEmployees[$index % max(1, count($allEmployees))] ?? 'অপারেটর'));
             $todayKg = (float) ($mcLogs ? $mcLogs->sum('qty_kg') : 0);
             $orderNo = $m->current_order_no;
-            $fabric = $orderNo && isset($orderFabrics[$orderNo]) ? $orderFabrics[$orderNo] : ($m->supported_fabrics_json[0] ?? 'Single Jersey 160 GSM');
+            $fabric = $orderNo && isset($orderFabrics[$orderNo]) ? $orderFabrics[$orderNo] : '—';
 
             return [
                 'id' => $m->code,

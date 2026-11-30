@@ -178,7 +178,7 @@ class FactoryDashboardController extends Controller
             $orderNo = $m->current_order_no;
             $fabricDesc = $orderNo && isset($orderFabrics[$orderNo])
                 ? $orderFabrics[$orderNo]
-                : ($normalizedStatus === 'down' ? 'সিলিন্ডার ও নিডেল সার্ভিসিং' : ($m->broadcast_free ? 'ফ্রি মেশিন — অর্ডারের জন্য প্রস্তুত' : 'Single Jersey 160 GSM'));
+                : ($normalizedStatus === 'down' ? 'সিলিন্ডার ও নিডেল সার্ভিসিং' : ($m->broadcast_free ? 'ফ্রি মেশিন — অর্ডারের জন্য প্রস্তুত' : '—'));
 
             $targetKg = (float) ($m->daily_capacity_kg ?: 190);
 
@@ -224,7 +224,7 @@ class FactoryDashboardController extends Controller
                 $partiesWithDue[$b->party_code] = true;
             }
         }
-        $receivablePartiesCount = count($partiesWithDue) ?: 1;
+        $receivablePartiesCount = count($partiesWithDue);
 
         // 5. Today's Factory Expenses from Database
         $expenseQuery = FactoryExpense::where('factory_id', $factory->id);
