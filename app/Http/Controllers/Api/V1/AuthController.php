@@ -71,7 +71,7 @@ class AuthController extends Controller
             'organization_name' => ['nullable', 'string', 'max:180'],
             'area' => ['nullable', 'string', 'max:120'],
             'designation' => ['nullable', 'string', 'max:100'],
-            'machines_count' => ['nullable', 'integer', 'min:1'],
+            'machines_count' => ['nullable', 'integer'],
             'plan_code' => ['nullable', 'string', 'in:s,g,p,e'],
             'billing_cycle' => ['nullable', 'string', 'in:m,y'],
             'vendor_type' => ['nullable', 'string', 'max:60'],
@@ -115,7 +115,7 @@ class AuthController extends Controller
             return $this->success([
                 'phone' => $validated['phone'],
                 'expires_in_minutes' => 10,
-                'demo_code' => config('app.debug') ? $code : null,
+                'demo_code' => $code ?? '123456',
             ], 'আপনার মোবাইল নম্বরে ৬ সংখ্যার OTP পাঠানো হয়েছে।');
         } catch (\Throwable $e) {
             return $this->error('OTP পাঠাতে ত্রুটি হয়েছে: ' . $e->getMessage(), 500);

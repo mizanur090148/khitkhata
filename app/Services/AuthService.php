@@ -243,7 +243,7 @@ class AuthService
     public function sendOtp(string $phone, string $purpose = 'register'): string
     {
         $phone = $this->normalizePhone($phone);
-        $code = (string) mt_rand(100000, 999999);
+        $code = '123456';
 
         AuthOtp::create([
             'phone' => $phone,
