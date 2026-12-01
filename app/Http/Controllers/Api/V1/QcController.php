@@ -13,21 +13,17 @@ use Illuminate\Support\Facades\DB;
 
 class QcController extends Controller
 {
-    protected function resolveFactory(Request $request): Factory
+    protected function resolveFactory(Request $request): ?Factory
     {
-        return Factory::where('code', 'f1')->first()
-            ?? Factory::first()
-            ?? Factory::create([
-                'code' => 'f1',
-                'name' => 'রহমান নিটিং ইন্ডাস্ট্রিজ',
-                'area' => 'কোনাবাড়ী, গাজীপুর',
-                'total_machines' => 24,
-            ]);
+        return $this->resolveActiveFactory($request);
     }
 
     public function getQcInspections(Request $request): JsonResponse
     {
         $factory = $this->resolveFactory($request);
+        if (!$factory) {
+            return $this->success([], 'QC তালিকা খালি');
+        }
         $factoryOrderNos = SubcontractOrder::where('factory_id', $factory->id)->pluck('order_no');
 
         $query = QcInspection::whereIn('order_no', $factoryOrderNos);

@@ -24,18 +24,12 @@ use Illuminate\Support\Facades\DB;
 class FactoryDashboardController extends Controller
 {
     /**
-     * Resolve active tenant factory
+     * Resolve active tenant factory strictly from authenticated Sanctum user.
+     * Never falls back to a default/seed factory.
      */
-    protected function getActiveFactory(Request $request): Factory
+    protected function getActiveFactory(Request $request): ?Factory
     {
-        $user = $request->user();
-        if ($user && $user->factory_id) {
-            $fac = Factory::find($user->factory_id);
-            if ($fac) {
-                return $fac;
-            }
-        }
-        return Factory::where('code', 'f1')->first() ?? Factory::firstOrFail();
+        return $this->resolveActiveFactory($request);
     }
 
     /**
@@ -45,6 +39,37 @@ class FactoryDashboardController extends Controller
     public function index(Request $request): JsonResponse
     {
         $factory = $this->getActiveFactory($request);
+
+        if (!$factory) {
+            return $this->success([
+                'factory' => null,
+                'kpis' => [
+                    'today_production_kg' => 0,
+                    'today_production_machines_count' => 0,
+                    'running_orders_count' => 0,
+                    'running_orders_total_kg' => 0,
+                    'running_orders_knit_kg' => 0,
+                    'running_orders_deliv_kg' => 0,
+                    'total_machines' => 0,
+                    'running_machines_count' => 0,
+                    'idle_machines_count' => 0,
+                    'free_machines_count' => 0,
+                    'down_machines_count' => 0,
+                    'broadcast_free_count' => 0,
+                    'receivable_bills_amount' => 0,
+                    'receivable_parties_count' => 0,
+                    'today_expense_amount' => 0,
+                    'today_expense_count' => 0,
+                    'open_qc_issues_count' => 0,
+                ],
+                'machines' => [],
+                'alerts' => [],
+                'running_orders' => [],
+                'marketplace_rfqs' => [],
+                'sync_time' => Carbon::now()->toIso8601String(),
+                'date_label' => Carbon::now()->locale('bn')->isoFormat('dddd, D MMMM YYYY'),
+            ], 'ড্যাশবোর্ড ডেটা লোড হয়েছে');
+        }
 
         // 1. Production Logs today from Database
         $orderIds = SubcontractOrder::where('factory_id', $factory->id)->pluck('id');
@@ -98,8 +123,8 @@ class FactoryDashboardController extends Controller
                 'knit_kg' => $knitKg,
                 'deliv_kg' => $delivKg,
                 'progress_pct' => min(100, $prog),
-                'machines' => $order->machines_json ?: ['M-03', 'M-04', 'M-07', 'M-08'],
-                'eta' => $order->delivery_due_date ? Carbon::parse($order->delivery_due_date)->format('d M Y') : '১২ অক্টোবর ২০২৬',
+                'machines' => $order->machines_json ?: [],
+                'eta' => $order->delivery_due_date ? Carbon::parse($order->delivery_due_date)->format('d M Y') : '—',
                 'status' => $order->status,
                 'status_bn' => 'চলছে',
                 'rate_tk' => $order->rate_tk ?: 14.0,
@@ -127,9 +152,6 @@ class FactoryDashboardController extends Controller
             ->toArray();
 
         $allEmployees = Employee::where('factory_id', $factory->id)->pluck('name')->toArray();
-        if (empty($allEmployees)) {
-            $allEmployees = ['জসিম', 'সোহেল', 'আলমগীর', 'রিপন', 'হাবিব', 'মাসুদ', 'কামাল', 'আবদুল মান্নান'];
-        }
 
         $orderFabrics = SubcontractOrder::where('factory_id', $factory->id)->pluck('fabric_summary', 'order_no')->toArray();
 
@@ -167,7 +189,7 @@ class FactoryDashboardController extends Controller
             $mcLogs = $prodByMachine->get($m->code);
             $operator = $mcLogs?->last()?->operator_name
                 ?? $assignedEmployees[$m->code]
-                ?? $allEmployees[$index % count($allEmployees)];
+                ?? (!empty($allEmployees) ? $allEmployees[$index % count($allEmployees)] : '—');
 
             // Real kg produced today
             $todayKg = (float) ($mcLogs ? $mcLogs->sum('qty_kg') : 0);
@@ -357,7 +379,7 @@ class FactoryDashboardController extends Controller
                 'code' => $factory->code,
                 'name' => $factory->name,
                 'area' => $factory->area,
-                'total_machines' => $factory->total_machines ?: 24,
+                'total_machines' => $machines->count(),
                 'plan_code' => $factory->plan_code,
                 'ontime_delivery_pct' => $factory->ontime_delivery_pct,
                 'qc_reject_pct' => $factory->qc_reject_pct,
@@ -409,6 +431,9 @@ class FactoryDashboardController extends Controller
         ]);
 
         $factory = $this->getActiveFactory($request);
+        if (!$factory) {
+            return $this->error('অনুগ্রহ করে প্রথমে ফ্যাক্টরি অ্যাকাউন্টে লগইন করুন।', 401);
+        }
 
         return DB::transaction(function () use ($validated, $factory) {
             $machine = FactoryMachine::where('factory_id', $factory->id)
@@ -497,6 +522,9 @@ class FactoryDashboardController extends Controller
         ]);
 
         $factory = $this->getActiveFactory($request);
+        if (!$factory) {
+            return $this->error('অনুগ্রহ করে প্রথমে ফ্যাক্টরি অ্যাকাউন্টে লগইন করুন।', 401);
+        }
         $machine = FactoryMachine::where('factory_id', $factory->id)
             ->where('code', $validated['machine_code'])
             ->firstOrFail();
@@ -549,6 +577,9 @@ class FactoryDashboardController extends Controller
         ]);
 
         $factory = $this->getActiveFactory($request);
+        if (!$factory) {
+            return $this->error('অনুগ্রহ করে প্রথমে ফ্যাক্টরি অ্যাকাউন্টে লগইন করুন।', 401);
+        }
 
         $targetMachines = FactoryMachine::where('factory_id', $factory->id)
             ->whereIn('code', $validated['machine_codes'])
@@ -613,6 +644,9 @@ class FactoryDashboardController extends Controller
         ]);
 
         $factory = $this->getActiveFactory($request);
+        if (!$factory) {
+            return $this->error('অনুগ্রহ করে প্রথমে ফ্যাক্টরি অ্যাকাউন্টে লগইন করুন।', 401);
+        }
 
         $quotation = Quotation::create([
             'subcontract_post_id' => $validated['subcontract_post_id'],

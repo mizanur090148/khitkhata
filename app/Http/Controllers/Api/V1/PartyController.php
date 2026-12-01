@@ -14,9 +14,12 @@ use Illuminate\Support\Facades\DB;
 
 class PartyController extends Controller
 {
-        public function getParties(): JsonResponse
+        public function getParties(Request $request): JsonResponse
     {
-        $factory = Factory::where('code', 'f1')->firstOrFail();
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->success([], 'পার্টি তালিকা খালি');
+        }
         $parties = Party::where('factory_id', $factory->id)->orderBy('id', 'desc')->get();
 
         $ordersCount = SubcontractOrder::where('factory_id', $factory->id)
@@ -70,9 +73,12 @@ class PartyController extends Controller
         return $this->success($data, 'পার্টি তালিকা লোড হয়েছে');
     }
 
-        public function toggleParty(int|string $id): JsonResponse
+        public function toggleParty(Request $request, int|string $id): JsonResponse
     {
-        $factory = Factory::where('code', 'f1')->firstOrFail();
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->error('অনুগ্রহ করে প্রথমে লগইন করুন।', 401);
+        }
         $party = Party::where('factory_id', $factory->id)
             ->where(function ($q) use ($id) {
                 $q->where('id', $id)->orWhere('code', $id);
@@ -90,9 +96,12 @@ class PartyController extends Controller
         ], $statusMsg);
     }
 
-        public function deleteParty(int|string $id): JsonResponse
+        public function deleteParty(Request $request, int|string $id): JsonResponse
     {
-        $factory = Factory::where('code', 'f1')->firstOrFail();
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->error('অনুগ্রহ করে প্রথমে লগইন করুন।', 401);
+        }
         $party = Party::where('factory_id', $factory->id)
             ->where(function ($q) use ($id) {
                 $q->where('id', $id)->orWhere('code', $id);
@@ -119,7 +128,10 @@ class PartyController extends Controller
             'open' => ['nullable', 'numeric'],
         ]);
 
-        $factory = Factory::where('code', 'f1')->firstOrFail();
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->error('অনুগ্রহ করে প্রথমে লগইন করুন।', 401);
+        }
 
         if (Party::where('factory_id', $factory->id)->whereRaw('LOWER(name) = ?', [strtolower(trim($validated['name']))])->exists()) {
             return $this->error("\"{$validated['name']}\" নামে আগেই একটা পার্টি আছে।", 422);

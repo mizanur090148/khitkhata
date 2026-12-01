@@ -19,7 +19,10 @@ class FactoryProfileController extends Controller
             'total_machines' => ['nullable', 'integer', 'min:1'],
         ]);
 
-        $factory = Factory::where('code', 'f1')->firstOrFail();
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->error('অনুগ্রহ করে প্রথমে লগইন করুন।', 401);
+        }
         $factory->update($validated);
 
         return $this->success($factory, 'ফ্যাক্টরি প্রোফাইল ও সেটিংস সংরক্ষিত হয়েছে।');

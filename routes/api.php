@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\V1\FabricRollController;
 use App\Http\Controllers\Api\V1\FactoryDashboardController;
 use App\Http\Controllers\Api\V1\FactoryProfileController;
 use App\Http\Controllers\Api\V1\JobCardController;
+use App\Http\Controllers\Api\V1\MachineController;
 use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\PartnerController;
 use App\Http\Controllers\Api\V1\PartyController;
@@ -111,8 +112,13 @@ Route::prefix('v1')->group(function () {
         // Partner Referral & Payout
         Route::post('/partner/payout', [PartnerController::class, 'requestPayout']);
 
-        // Factory Profile
+        // Factory Profile & My Machines
         Route::post('/profile', [FactoryProfileController::class, 'updateFactoryProfile']);
+        Route::get('/machines', [MachineController::class, 'index']);
+        Route::post('/machines', [MachineController::class, 'store']);
+        Route::post('/machines/bulk', [MachineController::class, 'bulkStore']);
+        Route::put('/machines/{id}', [MachineController::class, 'update']);
+        Route::delete('/machines/{id}', [MachineController::class, 'destroy']);
 
         // Communication
         Route::post('/threads/{threadCode}/messages', [PublicAndMarketplaceController::class, 'sendMessage']);

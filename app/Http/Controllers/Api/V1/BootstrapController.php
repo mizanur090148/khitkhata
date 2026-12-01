@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Services\KnitKhataDomainService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class BootstrapController extends Controller
 {
@@ -12,10 +13,12 @@ class BootstrapController extends Controller
         private readonly KnitKhataDomainService $domainService
     ) {}
 
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
+        $factory = $this->resolveActiveFactory($request);
+
         return $this->success(
-            $this->domainService->getBootstrapPayload(),
+            $this->domainService->getBootstrapPayload($factory),
             'নিটখাতা (Silposetu) ডেটা সফলভাবে লোড হয়েছে'
         );
     }

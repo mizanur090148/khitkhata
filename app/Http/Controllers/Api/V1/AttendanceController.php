@@ -15,27 +15,26 @@ class AttendanceController extends Controller
 {
         public function getOperators(Request $request): JsonResponse
     {
-        $factory = Factory::where('code', 'f1')->first();
-        $query = Employee::where('employee_type', 'operator')->where('status', '!=', 'inactive');
-        if ($factory) {
-            $query->where(function ($q) use ($factory) {
-                $q->where('factory_id', $factory->id)->orWhereNull('factory_id');
-            });
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->success([]);
         }
-        $operators = $query->orderBy('name')->get();
+        $operators = Employee::where('factory_id', $factory->id)
+            ->where('employee_type', 'operator')
+            ->where('status', '!=', 'inactive')
+            ->orderBy('name')
+            ->get();
 
         return $this->success($operators);
     }
 
         public function getEmployees(Request $request): JsonResponse
     {
-        $factory = Factory::where('code', 'f1')->first();
-        $query = Employee::query();
-        if ($factory) {
-            $query->where(function ($q) use ($factory) {
-                $q->where('factory_id', $factory->id)->orWhereNull('factory_id');
-            });
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->success([]);
         }
+        $query = Employee::where('factory_id', $factory->id);
         if ($type = $request->query('type')) {
             $query->where('employee_type', $type);
         }
@@ -46,7 +45,11 @@ class AttendanceController extends Controller
 
         public function getAttendance(Request $request): JsonResponse
     {
-        $attendances = FactoryAttendance::orderByDesc('attendance_date')->get();
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->success([], 'হাজিরা তালিকা');
+        }
+        $attendances = FactoryAttendance::where('factory_id', $factory->id)->orderByDesc('attendance_date')->get();
         return $this->success($attendances, 'হাজিরা তালিকা');
     }
 
@@ -65,7 +68,10 @@ class AttendanceController extends Controller
             'note' => ['nullable', 'string'],
         ]);
 
-        $factory = Factory::where('code', 'f1')->firstOrFail();
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->error('অনুগ্রহ করে প্রথমে লগইন করুন।', 401);
+        }
         $date = $validated['attendance_date'] ?? now()->toDateString();
 
         $att = FactoryAttendance::updateOrCreate(

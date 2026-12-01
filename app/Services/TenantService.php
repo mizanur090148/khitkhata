@@ -46,9 +46,7 @@ class TenantService
                 ],
             ]);
 
-            // Seed initial machines according to machine count
-            $this->seedInitialMachines($factory, $machineCount);
-
+            // New factories start with 0 machines; owners add their real machines manually
             return $factory;
         });
     }

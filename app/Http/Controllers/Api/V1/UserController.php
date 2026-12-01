@@ -22,7 +22,10 @@ class UserController extends Controller
             'can_message' => ['nullable', 'boolean'],
         ]);
 
-        $factory = Factory::where('code', 'f1')->firstOrFail();
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->error('অনুগ্রহ করে প্রথমে লগইন করুন।', 401);
+        }
 
         $user = User::create([
             'name' => $validated['name'],

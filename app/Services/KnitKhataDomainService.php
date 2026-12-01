@@ -33,14 +33,15 @@ class KnitKhataDomainService
      * Build the complete synchronized state for Factory, Vendor, Supplier, Partner, and Public portals
      * directly from the relational MySQL database.
      */
-    public function getBootstrapPayload(): array
+    public function getBootstrapPayload(?Factory $primaryFactory = null): array
     {
         $factories = Factory::orderBy('id')->get();
-        $primaryFactory = $factories->firstWhere('code', 'f1') ?? $factories->first();
+        $factoryId = $primaryFactory?->id;
+        $factoryCode = $primaryFactory?->code;
 
-        $partyList = Party::where('factory_id', $primaryFactory?->id)
-            ->orderBy('id', 'desc')
-            ->get();
+        $partyList = $factoryId
+            ? Party::where('factory_id', $factoryId)->orderBy('id', 'desc')->get()
+            : collect();
 
         $parties = $partyList
             ->keyBy('code')
@@ -61,9 +62,9 @@ class KnitKhataDomainService
                 'on' => (bool) $p->is_active,
             ]);
 
-        $machines = FactoryMachine::where('factory_id', $primaryFactory?->id)
-            ->orderBy('id')
-            ->get();
+        $machines = $factoryId
+            ? FactoryMachine::where('factory_id', $factoryId)->orderBy('id')->get()
+            : collect();
 
         $machineState = [];
         $freeSet = [];
@@ -77,10 +78,17 @@ class KnitKhataDomainService
             }
         }
 
-        $orders = SubcontractOrder::with(['lines', 'qcInspections', 'party'])
-            ->where('factory_id', $primaryFactory?->id)
-            ->orderBy('id')
-            ->get()
+        $factoryOrdersCollection = $factoryId
+            ? SubcontractOrder::with(['lines', 'qcInspections', 'party'])
+                ->where('factory_id', $factoryId)
+                ->orderBy('id')
+                ->get()
+            : collect();
+
+        $factoryOrderIds = $factoryOrdersCollection->pluck('id');
+        $factoryOrderNos = $factoryOrdersCollection->pluck('order_no');
+
+        $orders = $factoryOrdersCollection
             ->map(function (SubcontractOrder $o) {
                 $lines = $o->lines->map(fn ($l) => [
                     'kt' => $l->knit_type,
@@ -151,60 +159,68 @@ class KnitKhataDomainService
                 ];
             })->values()->all();
 
-        $prodLog = Production::orderByDesc('id')->get()->map(fn (Production $p) => [
-            'id' => $p->id,
-            'user_id' => $p->user_id,
-            'employee_id' => $p->employee_id,
-            'd' => $p->date_label,
-            'sh' => $p->shift,
-            'm' => $p->machine_code,
-            'o' => $p->order_no,
-            'pl' => $p->placement_index,
-            'op' => $p->operator_name,
-            'kg' => (float) $p->qty_kg,
-            'rolls' => $p->rolls_count,
-            'lot' => $p->yarn_lot,
-            'fault' => $p->fault_code,
-        ])->values()->all();
+        $prodLog = $factoryOrderIds->isNotEmpty()
+            ? Production::whereIn('subcontract_order_id', $factoryOrderIds)->orderByDesc('id')->get()->map(fn (Production $p) => [
+                'id' => $p->id,
+                'user_id' => $p->user_id,
+                'employee_id' => $p->employee_id,
+                'd' => $p->date_label,
+                'sh' => $p->shift,
+                'm' => $p->machine_code,
+                'o' => $p->order_no,
+                'pl' => $p->placement_index,
+                'op' => $p->operator_name,
+                'kg' => (float) $p->qty_kg,
+                'rolls' => $p->rolls_count,
+                'lot' => $p->yarn_lot,
+                'fault' => $p->fault_code,
+            ])->values()->all()
+            : [];
 
-        $rolls = FabricRoll::orderBy('id')->get()->map(fn (FabricRoll $r) => [
-            'no' => $r->roll_no,
-            'jc' => $r->jc_seq,
-            'o' => $r->order_no,
-            'pl' => $r->placement_index,
-            'm' => $r->machine_code,
-            'd' => $r->date_label,
-            'sh' => $r->shift,
-            'op' => $r->operator_name,
-            'kg' => (float) $r->weight_kg,
-            'lot' => $r->yarn_lot,
-            'f' => $r->faults_json ?? [],
-            'ch' => $r->challan_no,
-        ])->values()->all();
+        $rolls = $factoryOrderNos->isNotEmpty()
+            ? FabricRoll::whereIn('order_no', $factoryOrderNos)->orderBy('id')->get()->map(fn (FabricRoll $r) => [
+                'no' => $r->roll_no,
+                'jc' => $r->jc_seq,
+                'o' => $r->order_no,
+                'pl' => $r->placement_index,
+                'm' => $r->machine_code,
+                'd' => $r->date_label,
+                'sh' => $r->shift,
+                'op' => $r->operator_name,
+                'kg' => (float) $r->weight_kg,
+                'lot' => $r->yarn_lot,
+                'f' => $r->faults_json ?? [],
+                'ch' => $r->challan_no,
+            ])->values()->all()
+            : [];
 
-        $challans = DeliveryChallan::orderByDesc('id')->get()->map(fn (DeliveryChallan $c) => [
-            'no' => $c->challan_no,
-            'f' => $c->factory_code,
-            'v' => $c->party_code,
-            'o' => $c->order_no,
-            'd' => $c->date_label,
-            'rolls' => $c->rolls_json ?? [],
-            'veh' => $c->vehicle_no,
-            'drv' => $c->driver_name ?? '—',
-            'ph' => $c->driver_phone ?? '—',
-            'fac' => $c->factory_sign_json,
-            'ven' => $c->vendor_sign_json,
-        ])->values()->all();
+        $challans = $factoryCode
+            ? DeliveryChallan::where('factory_code', $factoryCode)->orderByDesc('id')->get()->map(fn (DeliveryChallan $c) => [
+                'no' => $c->challan_no,
+                'f' => $c->factory_code,
+                'v' => $c->party_code,
+                'o' => $c->order_no,
+                'd' => $c->date_label,
+                'rolls' => $c->rolls_json ?? [],
+                'veh' => $c->vehicle_no,
+                'drv' => $c->driver_name ?? '—',
+                'ph' => $c->driver_phone ?? '—',
+                'fac' => $c->factory_sign_json,
+                'ven' => $c->vendor_sign_json,
+            ])->values()->all()
+            : [];
 
-        $bills = Bill::orderBy('id')->get()->map(fn (Bill $b) => [
-            'no' => $b->bill_no,
-            'f' => $b->factory_code,
-            'date' => $b->bill_date ? $b->bill_date->format('Y-m-d') : '2026-10-01',
-            'v' => $b->party_code,
-            'lines' => $b->lines_json ?? [],
-            'jv' => $b->jv_no,
-            'recv' => $b->payments_json ?? [],
-        ])->values()->all();
+        $bills = $factoryCode
+            ? Bill::where('factory_code', $factoryCode)->orderBy('id')->get()->map(fn (Bill $b) => [
+                'no' => $b->bill_no,
+                'f' => $b->factory_code,
+                'date' => $b->bill_date ? $b->bill_date->format('Y-m-d') : '2026-10-01',
+                'v' => $b->party_code,
+                'lines' => $b->lines_json ?? [],
+                'jv' => $b->jv_no,
+                'recv' => $b->payments_json ?? [],
+            ])->values()->all()
+            : [];
 
         $storeItems = StoreItem::orderBy('id')->get()->map(fn (StoreItem $s) => [
             'id' => $s->item_code,
@@ -225,43 +241,49 @@ class KnitKhataDomainService
             'by' => $l->issued_by,
         ])->values()->all();
 
-        $users = User::orderBy('id')->get()->map(fn (User $u) => [
-            'id' => $u->id,
-            'n' => $u->name,
-            'phone' => $u->phone,
-            'email' => $u->email,
-            'role_code' => $u->role,
-            'r' => $u->designation ?? 'স্টাফ',
-            'org' => $u->organization_name ?? 'রহমান নিটিং ইন্ডাস্ট্রিজ',
-            'on' => (bool) $u->is_active,
-            'owner' => (bool) $u->is_owner,
-            'msg' => (bool) $u->can_message,
-            'vendor' => (bool) $u->is_vendor_rep,
-            'last' => $u->last_login_label ?? 'আজ, ১০:১২',
-        ])->values()->all();
+        $users = $factoryId
+            ? User::where('factory_id', $factoryId)->orderBy('id')->get()->map(fn (User $u) => [
+                'id' => $u->id,
+                'n' => $u->name,
+                'phone' => $u->phone,
+                'email' => $u->email,
+                'role_code' => $u->role,
+                'r' => $u->designation ?? 'স্টাফ',
+                'org' => $u->organization_name ?? ($primaryFactory?->name ?? ''),
+                'on' => (bool) $u->is_active,
+                'owner' => (bool) $u->is_owner,
+                'msg' => (bool) $u->can_message,
+                'vendor' => (bool) $u->is_vendor_rep,
+                'last' => $u->last_login_label ?? '—',
+            ])->values()->all()
+            : [];
 
-        $threads = MessageThread::orderBy('id')->get()->map(fn (MessageThread $t) => [
-            'id' => $t->thread_code,
-            'f' => $t->factory_code,
-            'v' => $t->party_code,
-            'o' => $t->order_no,
-            'title' => $t->title,
-            'unread' => $t->unread_count,
-            'msgs' => $t->messages_json ?? [],
-        ])->values()->all();
+        $threads = $factoryCode
+            ? MessageThread::where('factory_code', $factoryCode)->orderBy('id')->get()->map(fn (MessageThread $t) => [
+                'id' => $t->thread_code,
+                'f' => $t->factory_code,
+                'v' => $t->party_code,
+                'o' => $t->order_no,
+                'title' => $t->title,
+                'unread' => $t->unread_count,
+                'msgs' => $t->messages_json ?? [],
+            ])->values()->all()
+            : [];
 
-        $freeRequests = FreeMachineRequest::orderByDesc('id')->get()->map(fn (FreeMachineRequest $r) => [
-            'id' => $r->request_no,
-            'v' => $r->party_code,
-            'who' => $r->contact_person,
-            'fab' => $r->fabrication,
-            'q' => (float) $r->qty_kg,
-            'n' => $r->machines_needed,
-            'spec' => $r->spec_label,
-            'from' => $r->start_date ? $r->start_date->format('Y-m-d') : '2026-10-05',
-            'msg' => $r->message ?? '',
-            'st' => $r->status,
-        ])->values()->all();
+        $freeRequests = $factoryId
+            ? FreeMachineRequest::where('factory_id', $factoryId)->orderByDesc('id')->get()->map(fn (FreeMachineRequest $r) => [
+                'id' => $r->request_no,
+                'v' => $r->party_code,
+                'who' => $r->contact_person,
+                'fab' => $r->fabrication,
+                'q' => (float) $r->qty_kg,
+                'n' => $r->machines_needed,
+                'spec' => $r->spec_label,
+                'from' => $r->start_date ? $r->start_date->format('Y-m-d') : '2026-10-05',
+                'msg' => $r->message ?? '',
+                'st' => $r->status,
+            ])->values()->all()
+            : [];
 
         $jobs = JobListing::orderByDesc('id')->get()->map(fn (JobListing $j) => [
             'id' => $j->id,
@@ -305,40 +327,63 @@ class KnitKhataDomainService
 
         $subcontractPosts = SubcontractPost::with('quotations')->orderByDesc('id')->get();
 
-        $expenses = FactoryExpense::where('factory_id', $primaryFactory?->id)->orderByDesc('expense_date')->get()->map(fn (FactoryExpense $e) => [
-            'id' => $e->id,
-            'cat' => $e->category,
-            'title' => $e->title,
-            'amt' => (float) $e->amount_tk,
-            'method' => $e->payment_method,
-            'ref' => $e->reference_no,
-            'date' => $e->expense_date ? $e->expense_date->format('Y-m-d') : date('Y-m-d'),
-            'by' => $e->created_by,
-            'notes' => $e->notes,
-        ])->values()->all();
-
-        $attendances = FactoryAttendance::where('factory_id', $primaryFactory?->id)->orderByDesc('attendance_date')->get()->map(fn (FactoryAttendance $a) => [
-            'id' => $a->id,
-            'worker' => $a->worker_name,
-            'role' => $a->role_type,
-            'shift' => $a->shift,
-            'status' => $a->status,
-            'date' => $a->attendance_date ? $a->attendance_date->format('Y-m-d') : date('Y-m-d'),
-            'in' => $a->in_time,
-            'out' => $a->out_time,
-            'ot' => (float) $a->overtime_hours,
-            'wage' => (float) $a->daily_wage_tk,
-            'note' => $a->note,
-        ])->values()->all();
-
-        $operators = Employee::where('employee_type', 'operator')
-            ->where('status', '!=', 'inactive')
-            ->orderBy('name')
-            ->get()
-            ->map(fn (Employee $e) => [
+        $expenses = $factoryId
+            ? FactoryExpense::where('factory_id', $factoryId)->orderByDesc('expense_date')->get()->map(fn (FactoryExpense $e) => [
                 'id' => $e->id,
-                'name' => $e->name,
+                'cat' => $e->category,
+                'title' => $e->title,
+                'amt' => (float) $e->amount_tk,
+                'method' => $e->payment_method,
+                'ref' => $e->reference_no,
+                'date' => $e->expense_date ? $e->expense_date->format('Y-m-d') : date('Y-m-d'),
+                'by' => $e->created_by,
+                'notes' => $e->notes,
+            ])->values()->all()
+            : [];
+
+        $attendances = $factoryId
+            ? FactoryAttendance::where('factory_id', $factoryId)->orderByDesc('attendance_date')->get()->map(fn (FactoryAttendance $a) => [
+                'id' => $a->id,
+                'worker' => $a->worker_name,
+                'role' => $a->role_type,
+                'shift' => $a->shift,
+                'status' => $a->status,
+                'date' => $a->attendance_date ? $a->attendance_date->format('Y-m-d') : date('Y-m-d'),
+                'in' => $a->in_time,
+                'out' => $a->out_time,
+                'ot' => (float) $a->overtime_hours,
+                'wage' => (float) $a->daily_wage_tk,
+                'note' => $a->note,
+            ])->values()->all()
+            : [];
+
+        $operators = $factoryId
+            ? Employee::where('factory_id', $factoryId)
+                ->where('employee_type', 'operator')
+                ->where('status', '!=', 'inactive')
+                ->orderBy('name')
+                ->get()
+                ->map(fn (Employee $e) => [
+                    'id' => $e->id,
+                    'name' => $e->name,
+                    'id_no' => $e->id_no,
+                    'mobile' => $e->mobile,
+                    'address' => $e->address,
+                    'designation' => $e->designation,
+                    'shift' => $e->shift,
+                    'machine_assigned' => $e->machine_assigned,
+                    'daily_wage' => (float) $e->daily_wage,
+                    'status' => $e->status,
+                ])->values()->all()
+            : [];
+
+        $employees = $factoryId
+            ? Employee::where('factory_id', $factoryId)->orderBy('id')->get()->map(fn (Employee $e) => [
+                'id' => $e->id,
+                'factory_id' => $e->factory_id,
+                'employee_type' => $e->employee_type,
                 'id_no' => $e->id_no,
+                'name' => $e->name,
                 'mobile' => $e->mobile,
                 'address' => $e->address,
                 'designation' => $e->designation,
@@ -346,32 +391,26 @@ class KnitKhataDomainService
                 'machine_assigned' => $e->machine_assigned,
                 'daily_wage' => (float) $e->daily_wage,
                 'status' => $e->status,
-            ])->values()->all();
-
-        $employees = Employee::orderBy('id')->get()->map(fn (Employee $e) => [
-            'id' => $e->id,
-            'factory_id' => $e->factory_id,
-            'employee_type' => $e->employee_type,
-            'id_no' => $e->id_no,
-            'name' => $e->name,
-            'mobile' => $e->mobile,
-            'address' => $e->address,
-            'designation' => $e->designation,
-            'shift' => $e->shift,
-            'machine_assigned' => $e->machine_assigned,
-            'daily_wage' => (float) $e->daily_wage,
-            'status' => $e->status,
-        ])->values()->all();
+            ])->values()->all()
+            : [];
 
         $partner = Partner::first();
 
-        $prodByMachine = Production::orderByDesc('id')->get()->groupBy('machine_code');
-        $assignedEmployees = Employee::where('factory_id', $primaryFactory?->id)
-            ->whereNotNull('machine_assigned')
-            ->pluck('name', 'machine_assigned')
-            ->toArray();
-        $allEmployees = Employee::where('factory_id', $primaryFactory?->id)->pluck('name')->toArray();
-        $orderFabrics = SubcontractOrder::where('factory_id', $primaryFactory?->id)->pluck('fabric_summary', 'order_no')->toArray();
+        $prodByMachine = $factoryOrderIds->isNotEmpty()
+            ? Production::whereIn('subcontract_order_id', $factoryOrderIds)->orderByDesc('id')->get()->groupBy('machine_code')
+            : collect();
+        $assignedEmployees = $factoryId
+            ? Employee::where('factory_id', $factoryId)
+                ->whereNotNull('machine_assigned')
+                ->pluck('name', 'machine_assigned')
+                ->toArray()
+            : [];
+        $allEmployees = $factoryId
+            ? Employee::where('factory_id', $factoryId)->pluck('name')->toArray()
+            : [];
+        $orderFabrics = $factoryId
+            ? SubcontractOrder::where('factory_id', $factoryId)->pluck('fabric_summary', 'order_no')->toArray()
+            : [];
 
         $machineList = $machines->map(function ($m, $index) use ($prodByMachine, $assignedEmployees, $allEmployees, $orderFabrics) {
             $mcLogs = $prodByMachine->get($m->code);
@@ -433,7 +472,8 @@ class KnitKhataDomainService
             }
         }
 
-        $qcLogs = QcInspection::with('order')->orderByDesc('id')->get()->map(function (QcInspection $q) {
+        $qcLogs = $factoryOrderNos->isNotEmpty()
+            ? QcInspection::with('order')->whereIn('order_no', $factoryOrderNos)->orderByDesc('id')->get()->map(function (QcInspection $q) {
             return [
                 'id' => $q->qc_no,
                 'date' => $q->date_label,
@@ -461,7 +501,8 @@ class KnitKhataDomainService
                 'fac' => $q->factory_sign_json,
                 'ven' => $q->vendor_sign_json,
             ];
-        })->values()->all();
+        })->values()->all()
+            : [];
 
         $attendanceList = collect($attendances)->map(function ($a) {
             return [
@@ -624,7 +665,7 @@ class KnitKhataDomainService
                 'loc' => $primaryFactory->area ?? 'কোনাবাড়ি, গাজীপুর',
                 'bin' => 'BIN-9920148',
                 'plan' => $primaryFactory->plan_code ?? 'g',
-                'machinesCount' => $primaryFactory->total_machines ?? 24,
+                'machinesCount' => $machines->count(),
                 'verified' => true,
                 'rating' => 4.9,
             ] : null,

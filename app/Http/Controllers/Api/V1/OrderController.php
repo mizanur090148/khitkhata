@@ -28,7 +28,10 @@ class OrderController extends Controller
             'paginate' => ['nullable'],
         ]);
 
-        $factory = Factory::where('code', 'f1')->firstOrFail();
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->success([], 'অর্ডার তালিকা খালি');
+        }
         $query = SubcontractOrder::with(['lines', 'qcInspections', 'party'])
             ->where('factory_id', $factory->id);
 
@@ -190,7 +193,10 @@ class OrderController extends Controller
             return $this->error("{$validated['id']} নামে আগেই একটা অর্ডার আছে।", 422);
         }
 
-        $factory = Factory::where('code', 'f1')->firstOrFail();
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->error('অনুগ্রহ করে প্রথমে লগইন করুন।', 401);
+        }
 
         return DB::transaction(function () use ($validated, $factory) {
             $party = null;
@@ -336,9 +342,12 @@ class OrderController extends Controller
         return $this->success(['machines' => $machines], 'মেশিন বরাদ্দ আপডেট হয়েছে');
     }
 
-        public function deleteOrder(string $orderNo): JsonResponse
+        public function deleteOrder(Request $request, string $orderNo): JsonResponse
     {
-        $factory = Factory::where('code', 'f1')->firstOrFail();
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->error('অনুগ্রহ করে প্রথমে লগইন করুন।', 401);
+        }
         $order = SubcontractOrder::where('factory_id', $factory->id)
             ->where(function ($q) use ($orderNo) {
                 $q->where('order_no', $orderNo)->orWhere('id', $orderNo);
@@ -348,9 +357,12 @@ class OrderController extends Controller
         return $this->success(null, "অর্ডার {$orderNo} মুছে ফেলা হয়েছে");
     }
 
-        public function clearOrders(): JsonResponse
+        public function clearOrders(Request $request): JsonResponse
     {
-        $factory = Factory::where('code', 'f1')->firstOrFail();
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->error('অনুগ্রহ করে প্রথমে লগইন করুন।', 401);
+        }
         SubcontractOrder::where('factory_id', $factory->id)->delete(); // Soft delete all
         return $this->success(null, 'সব অর্ডার মুছে ফেলা হয়েছে');
     }

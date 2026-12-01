@@ -13,7 +13,11 @@ class ExpenseController extends Controller
 {
         public function getExpenses(Request $request): JsonResponse
     {
-        $expenses = FactoryExpense::orderByDesc('expense_date')->get()->map(fn ($e) => [
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->success([], 'খরচের হিসাব তালিকা');
+        }
+        $expenses = FactoryExpense::where('factory_id', $factory->id)->orderByDesc('expense_date')->get()->map(fn ($e) => [
             'id' => $e->id,
             'cat' => $e->category,
             'title' => $e->title,
@@ -40,7 +44,10 @@ class ExpenseController extends Controller
             'notes' => ['nullable', 'string'],
         ]);
 
-        $factory = Factory::where('code', 'f1')->firstOrFail();
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->error('অনুগ্রহ করে প্রথমে লগইন করুন।', 401);
+        }
 
         $expense = FactoryExpense::create([
             'factory_id' => $factory->id,
