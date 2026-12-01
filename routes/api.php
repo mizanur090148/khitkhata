@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BillController;
 use App\Http\Controllers\Api\V1\BootstrapController;
 use App\Http\Controllers\Api\V1\ChallanController;
+use App\Http\Controllers\Api\V1\EmployeeController;
 use App\Http\Controllers\Api\V1\ExpenseController;
 use App\Http\Controllers\Api\V1\FabricRollController;
 use App\Http\Controllers\Api\V1\FactoryDashboardController;
@@ -99,9 +100,13 @@ Route::prefix('v1')->group(function () {
         Route::get('/accounts/expenses', [ExpenseController::class, 'getExpenses']);
         Route::post('/accounts/expenses', [ExpenseController::class, 'storeExpense']);
 
-        // HR, Attendance & Operators
+        // HR, Attendance, Employees & Operators
         Route::get('/operators', [AttendanceController::class, 'getOperators']);
-        Route::get('/employees', [AttendanceController::class, 'getEmployees']);
+        Route::get('/employees', [EmployeeController::class, 'index']);
+        Route::get('/employees/{id}', [EmployeeController::class, 'show']);
+        Route::post('/employees', [EmployeeController::class, 'store']);
+        Route::put('/employees/{id}', [EmployeeController::class, 'update']);
+        Route::delete('/employees/{id}', [EmployeeController::class, 'destroy']);
         Route::get('/attendance', [AttendanceController::class, 'getAttendance']);
         Route::post('/attendance/punch', [AttendanceController::class, 'storeAttendance']);
 
