@@ -71,6 +71,8 @@ class EmployeeController extends Controller
     {
         $type = strtolower($e->employee_type ?: 'operator');
         $dailyWage = (float) ($e->daily_wage ?: 0);
+        $basicSalary = (float) ($e->basic_salary ?: 0);
+        $monthlyEstimate = $basicSalary > 0 ? round($basicSalary, 0) : round($dailyWage * 26, 0);
 
         return [
             'id' => $e->id,
@@ -87,7 +89,8 @@ class EmployeeController extends Controller
             'machine_assigned' => $e->machine_assigned ?? '',
             'machine_info' => $machineInfo,
             'daily_wage' => $dailyWage,
-            'monthly_estimate_tk' => round($dailyWage * 26, 0),
+            'basic_salary' => $basicSalary,
+            'monthly_estimate_tk' => $monthlyEstimate,
             'joining_date' => $e->joining_date ? $e->joining_date->format('Y-m-d') : null,
             'status' => $e->status ?: 'active',
             'notes' => $e->notes ?? '',
@@ -137,6 +140,7 @@ class EmployeeController extends Controller
                     'supervisors' => 0,
                     'others' => 0,
                     'total_daily_wage' => 0,
+                    'total_basic_salary' => 0,
                     'est_monthly_payroll' => 0,
                 ],
                 'machines' => [],
@@ -225,11 +229,15 @@ class EmployeeController extends Controller
                 SUM(CASE WHEN employee_type = 'helper' THEN 1 ELSE 0 END) as helpers_cnt,
                 SUM(CASE WHEN employee_type IN ('supervisor', 'master') THEN 1 ELSE 0 END) as supervisors_cnt,
                 SUM(CASE WHEN employee_type IN ('qc', 'staff') THEN 1 ELSE 0 END) as others_cnt,
-                COALESCE(SUM(CASE WHEN status = 'active' THEN daily_wage ELSE 0 END), 0) as active_daily_wage
+                COALESCE(SUM(CASE WHEN status = 'active' THEN daily_wage ELSE 0 END), 0) as active_daily_wage,
+                COALESCE(SUM(CASE WHEN status = 'active' THEN basic_salary ELSE 0 END), 0) as active_basic_salary,
+                COALESCE(SUM(CASE WHEN status = 'active' THEN (CASE WHEN basic_salary > 0 THEN basic_salary ELSE daily_wage * 26 END) ELSE 0 END), 0) as active_est_monthly
             ")
             ->first();
 
         $totalDailyWage = (float) ($allStats->active_daily_wage ?? 0);
+        $totalBasicSalary = (float) ($allStats->active_basic_salary ?? 0);
+        $estMonthlyPayroll = (float) ($allStats->active_est_monthly ?? 0);
 
         $nextIds = [];
         foreach (array_keys(self::TYPE_PREFIXES) as $tKey) {
@@ -256,7 +264,8 @@ class EmployeeController extends Controller
                 'supervisors' => (int) ($allStats->supervisors_cnt ?? 0),
                 'others' => (int) ($allStats->others_cnt ?? 0),
                 'total_daily_wage' => round($totalDailyWage, 2),
-                'est_monthly_payroll' => round($totalDailyWage * 26, 0),
+                'total_basic_salary' => round($totalBasicSalary, 2),
+                'est_monthly_payroll' => round($estMonthlyPayroll, 0),
             ],
             'machines' => $factoryMachines->map(fn (FactoryMachine $m) => [
                 'code' => $m->code,
@@ -329,7 +338,8 @@ class EmployeeController extends Controller
             'designation' => ['nullable', 'string', 'max:80'],
             'shift' => ['required', 'string', 'in:A,B,C,Day,Night'],
             'machine_assigned' => ['nullable', 'string', 'max:50'],
-            'daily_wage' => ['required', 'numeric', 'min:0', 'max:50000'],
+            'daily_wage' => ['nullable', 'numeric', 'min:0', 'max:50000'],
+            'basic_salary' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
             'joining_date' => ['nullable', 'date'],
             'status' => ['nullable', 'string', 'in:active,on_leave,inactive'],
             'notes' => ['nullable', 'string', 'max:1000'],
@@ -356,7 +366,8 @@ class EmployeeController extends Controller
                 : (self::TYPE_LABELS_BN[$type] ?? 'কর্মচারী'),
             'shift' => $validated['shift'],
             'machine_assigned' => !empty($validated['machine_assigned']) ? trim($validated['machine_assigned']) : null,
-            'daily_wage' => (float) $validated['daily_wage'],
+            'daily_wage' => (float) ($validated['daily_wage'] ?? 0),
+            'basic_salary' => (float) ($validated['basic_salary'] ?? 0),
             'joining_date' => $validated['joining_date'] ?? now()->toDateString(),
             'status' => $validated['status'] ?? 'active',
             'notes' => !empty($validated['notes']) ? trim($validated['notes']) : null,
@@ -390,7 +401,8 @@ class EmployeeController extends Controller
             'designation' => ['nullable', 'string', 'max:80'],
             'shift' => ['sometimes', 'required', 'string', 'in:A,B,C,Day,Night'],
             'machine_assigned' => ['nullable', 'string', 'max:50'],
-            'daily_wage' => ['sometimes', 'required', 'numeric', 'min:0', 'max:50000'],
+            'daily_wage' => ['nullable', 'numeric', 'min:0', 'max:50000'],
+            'basic_salary' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
             'joining_date' => ['nullable', 'date'],
             'status' => ['sometimes', 'required', 'string', 'in:active,on_leave,inactive'],
             'notes' => ['nullable', 'string', 'max:1000'],
@@ -412,6 +424,13 @@ class EmployeeController extends Controller
                 $val = $validated[$strField];
                 $validated[$strField] = ($val !== null && trim((string) $val) !== '') ? trim((string) $val) : null;
             }
+        }
+
+        if (array_key_exists('daily_wage', $validated)) {
+            $validated['daily_wage'] = (float) ($validated['daily_wage'] ?? 0);
+        }
+        if (array_key_exists('basic_salary', $validated)) {
+            $validated['basic_salary'] = (float) ($validated['basic_salary'] ?? 0);
         }
 
         $employee->update($validated);

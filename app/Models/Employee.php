@@ -23,6 +23,7 @@ class Employee extends Model
         'shift',
         'machine_assigned',
         'daily_wage',
+        'basic_salary',
         'joining_date',
         'status',
         'notes',
@@ -32,6 +33,7 @@ class Employee extends Model
     {
         return [
             'daily_wage' => 'float',
+            'basic_salary' => 'float',
             'joining_date' => 'date',
         ];
     }
