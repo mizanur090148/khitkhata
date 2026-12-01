@@ -9,6 +9,7 @@ use App\Models\FactoryMachine;
 use App\Models\Production;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class EmployeeController extends Controller
 {
@@ -219,6 +220,13 @@ class EmployeeController extends Controller
         })->values();
 
         // 4. Overall factory summary KPIs (independent of current page)
+        $hasBasicSalary = Schema::hasColumn('employees', 'basic_salary');
+        $salarySelectSql = $hasBasicSalary
+            ? "COALESCE(SUM(CASE WHEN status = 'active' THEN basic_salary ELSE 0 END), 0) as active_basic_salary,
+               COALESCE(SUM(CASE WHEN status = 'active' THEN (CASE WHEN basic_salary > 0 THEN basic_salary ELSE daily_wage * 26 END) ELSE 0 END), 0) as active_est_monthly"
+            : "0 as active_basic_salary,
+               COALESCE(SUM(CASE WHEN status = 'active' THEN daily_wage * 26 ELSE 0 END), 0) as active_est_monthly";
+
         $allStats = Employee::where('factory_id', $factory->id)
             ->selectRaw("
                 COUNT(*) as total,
@@ -230,8 +238,7 @@ class EmployeeController extends Controller
                 SUM(CASE WHEN employee_type IN ('supervisor', 'master') THEN 1 ELSE 0 END) as supervisors_cnt,
                 SUM(CASE WHEN employee_type IN ('qc', 'staff') THEN 1 ELSE 0 END) as others_cnt,
                 COALESCE(SUM(CASE WHEN status = 'active' THEN daily_wage ELSE 0 END), 0) as active_daily_wage,
-                COALESCE(SUM(CASE WHEN status = 'active' THEN basic_salary ELSE 0 END), 0) as active_basic_salary,
-                COALESCE(SUM(CASE WHEN status = 'active' THEN (CASE WHEN basic_salary > 0 THEN basic_salary ELSE daily_wage * 26 END) ELSE 0 END), 0) as active_est_monthly
+                {$salarySelectSql}
             ")
             ->first();
 
@@ -354,7 +361,7 @@ class EmployeeController extends Controller
             return $this->error("'{$idNo}' আইডি নম্বরটি আগেই ব্যবহৃত হয়েছে। অন্য আইডি দিন।", 422);
         }
 
-        $employee = Employee::create([
+        $createData = [
             'factory_id' => $factory->id,
             'employee_type' => $type,
             'id_no' => $idNo,
@@ -367,11 +374,16 @@ class EmployeeController extends Controller
             'shift' => $validated['shift'],
             'machine_assigned' => !empty($validated['machine_assigned']) ? trim($validated['machine_assigned']) : null,
             'daily_wage' => (float) ($validated['daily_wage'] ?? 0),
-            'basic_salary' => (float) ($validated['basic_salary'] ?? 0),
             'joining_date' => $validated['joining_date'] ?? now()->toDateString(),
             'status' => $validated['status'] ?? 'active',
             'notes' => !empty($validated['notes']) ? trim($validated['notes']) : null,
-        ]);
+        ];
+
+        if (Schema::hasColumn('employees', 'basic_salary')) {
+            $createData['basic_salary'] = (float) ($validated['basic_salary'] ?? 0);
+        }
+
+        $employee = Employee::create($createData);
 
         return $this->success(
             $this->formatEmployee($employee),
@@ -430,7 +442,11 @@ class EmployeeController extends Controller
             $validated['daily_wage'] = (float) ($validated['daily_wage'] ?? 0);
         }
         if (array_key_exists('basic_salary', $validated)) {
-            $validated['basic_salary'] = (float) ($validated['basic_salary'] ?? 0);
+            if (Schema::hasColumn('employees', 'basic_salary')) {
+                $validated['basic_salary'] = (float) ($validated['basic_salary'] ?? 0);
+            } else {
+                unset($validated['basic_salary']);
+            }
         }
 
         $employee->update($validated);
