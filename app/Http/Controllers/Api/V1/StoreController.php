@@ -8,7 +8,7 @@ use App\Models\StoreIssueLog;
 use App\Models\StoreItem;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class StoreController extends Controller
 {
@@ -33,7 +33,7 @@ class StoreController extends Controller
 
         $now = now();
         $dateLabel = $validated['date_label'] ?? $now->format('d M');
-        $issuedBy = $validated['issued_by'] ?: ($request->user()?->name ?: 'স্টোর ইনচার্জ');
+        $issuedBy = ($validated['issued_by'] ?? null) ?: ($request->user()?->name ?: 'স্টোর ইনচার্জ');
         $qty = (int) ($validated['qty'] ?? 1);
 
         if ($validated['type'] === 'out') {
@@ -67,7 +67,7 @@ class StoreController extends Controller
             'stock_qty' => ['required', 'integer', 'min:0'],
             'min_qty' => ['required', 'integer', 'min:0'],
             'unit_price' => ['required', 'numeric', 'min:0'],
-            'item_code' => ['nullable', 'string', 'max:30', 'unique:store_items,item_code'],
+            'item_code' => ['nullable', 'string', 'max:30', Rule::unique('store_items', 'item_code')->where('factory_id', $request->user()->factory_id)],
         ]);
 
         $itemCode = $validated['item_code'] ?? null;

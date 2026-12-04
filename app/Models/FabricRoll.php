@@ -2,10 +2,16 @@
 
 namespace App\Models;
 
+use App\Scopes\ViaOrderScope;
 use Illuminate\Database\Eloquent\Model;
 
 class FabricRoll extends Model
 {
+    protected static function booted(): void
+    {
+        static::addGlobalScope(new ViaOrderScope());
+    }
+
     protected $fillable = [
         'roll_no',
         'jc_seq',

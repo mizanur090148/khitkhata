@@ -59,7 +59,7 @@ const envCpanelTemplate = `# ===================================================
 
 APP_NAME="KnitKhata"
 APP_ENV=production
-APP_KEY=base64:kxCntj5AYK80WxC/gQVly1bpYk8v5wfh77ScMevPnlU=
+APP_KEY=
 APP_DEBUG=false
 APP_URL=https://yourdomain.com
 FRONTEND_URL=https://yourdomain.com

@@ -14,6 +14,9 @@ class AuthApiTest extends TestCase
 
     public function test_user_can_register_as_factory(): void
     {
+        config(['services.otp.demo_code' => '123456']);
+        $this->postJson('/api/v1/auth/verify-otp', ['phone' => '01711998877', 'code' => '123456'])->assertOk();
+
         $response = $this->postJson('/api/v1/auth/register', [
             'name' => 'মোঃ আরিফ হোসেন',
             'phone' => '01711998877',

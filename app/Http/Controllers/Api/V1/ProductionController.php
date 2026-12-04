@@ -12,6 +12,7 @@ use App\Models\OrderLine;
 use App\Models\Production;
 use App\Models\QcInspection;
 use App\Models\SubcontractOrder;
+use App\Support\DocumentNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -27,7 +28,6 @@ class ProductionController extends Controller
             'shift' => ['required', 'string'],
             'operator_name' => ['nullable', 'string'],
             'employee_id' => ['nullable', 'integer'],
-            'user_id' => ['nullable', 'integer'],
             'qty_kg' => ['required', 'numeric', 'min:0.1'],
             'rolls_count' => ['nullable', 'integer', 'min:0'],
             'roll_weights' => ['nullable', 'array'],
@@ -37,7 +37,7 @@ class ProductionController extends Controller
         ]);
 
         $order = SubcontractOrder::with('lines')->where('order_no', $validated['order_no'])->firstOrFail();
-        $userId = auth()->id() ?? auth('sanctum')->id() ?? $request->user()?->id ?? ($validated['user_id'] ?? null);
+        $userId = $request->user()->id;
 
         return DB::transaction(function () use ($validated, $order, $userId) {
             $kg = (float) $validated['qty_kg'];
@@ -52,7 +52,7 @@ class ProductionController extends Controller
                 $line->increment('done_qty', $kg);
             }
 
-            $opName = $validated['operator_name'] ?: '—';
+            $opName = ($validated['operator_name'] ?? null) ?: '—';
             $employeeId = $validated['employee_id'] ?? null;
             if (!$employeeId && $opName !== '—') {
                 $employeeId = Employee::where('name', $opName)->value('id');
@@ -64,13 +64,13 @@ class ProductionController extends Controller
                 'employee_id' => $employeeId,
                 'order_no' => $order->order_no,
                 'placement_index' => $validated['placement_index'],
-                'date_label' => '03 Oct',
+                'date_label' => now()->format('d M'),
                 'shift' => $validated['shift'],
                 'machine_code' => $validated['machine_code'],
                 'operator_name' => $opName,
                 'qty_kg' => $kg,
                 'rolls_count' => $rollsCount,
-                'yarn_lot' => $validated['yarn_lot'] ?: '—',
+                'yarn_lot' => ($validated['yarn_lot'] ?? null) ?: '—',
                 'fault_code' => $validated['fault_code'] ?? '',
             ]);
 
@@ -98,23 +98,22 @@ class ProductionController extends Controller
                     'order_no' => $order->order_no,
                     'placement_index' => $validated['placement_index'],
                     'machine_code' => $validated['machine_code'],
-                    'date_label' => '03 Oct',
+                    'date_label' => now()->format('d M'),
                     'shift' => $validated['shift'],
-                    'operator_name' => $validated['operator_name'] ?: '—',
+                    'operator_name' => $opName,
                     'weight_kg' => (float) $w,
-                    'yarn_lot' => $validated['yarn_lot'] ?: '—',
+                    'yarn_lot' => ($validated['yarn_lot'] ?? null) ?: '—',
                     'faults_json' => $faults,
                 ]);
             }
 
             if (!empty($validated['fault_code'])) {
-                $qcCount = QcInspection::count() + 105;
                 QcInspection::create([
-                    'qc_no' => 'QC-' . str_pad((string) $qcCount, 4, '0', STR_PAD_LEFT),
+                    'qc_no' => DocumentNumber::next(QcInspection::class, 'qc_no', 'QC-', 4, 100),
                     'order_no' => $order->order_no,
                     'placement_index' => $validated['placement_index'],
                     'placement_name' => $line?->placement ?? 'Body',
-                    'date_label' => '03 Oct',
+                    'date_label' => now()->format('d M'),
                     'roll_no' => $lastRollNo ?? ($validated['machine_code'] . '/001'),
                     'machine_code' => $validated['machine_code'],
                     'weight_kg' => !empty($weightsToCreate) ? (float) end($weightsToCreate) : 22,
@@ -136,14 +135,13 @@ class ProductionController extends Controller
             'date' => ['nullable', 'string'],
             'date_label' => ['nullable', 'string'],
             'shift' => ['required', 'string'],
-            'user_id' => ['nullable', 'integer'],
             'rows' => ['required', 'array'],
         ]);
 
         $order = SubcontractOrder::with(['lines', 'party'])->where('order_no', $validated['order_no'])->firstOrFail();
         $dateLabel = $validated['date_label'] ?? (!empty($validated['date']) ? date('d M', strtotime($validated['date'])) : date('d M'));
         $shift = $validated['shift'];
-        $userId = auth()->id() ?? auth('sanctum')->id() ?? $request->user()?->id ?? ($validated['user_id'] ?? null);
+        $userId = $request->user()->id;
 
         return DB::transaction(function () use ($validated, $order, $dateLabel, $shift, $userId) {
             $createdRolls = [];
@@ -213,9 +211,8 @@ class ProductionController extends Controller
 
                 // Flat knit issue -> QcInspection
                 if ($isFlat && $issue) {
-                    $qcCount = QcInspection::count() + 101;
                     QcInspection::create([
-                        'qc_no' => 'QC-' . str_pad((string) $qcCount, 4, '0', STR_PAD_LEFT),
+                        'qc_no' => DocumentNumber::next(QcInspection::class, 'qc_no', 'QC-', 4, 100),
                         'order_no' => $order->order_no,
                         'placement_index' => $pl,
                         'placement_name' => $line?->placement ?? 'Flat Knit',
@@ -276,13 +273,12 @@ class ProductionController extends Controller
                         ];
 
                         if (!empty($faults)) {
-                            $qcCount = QcInspection::count() + 101;
                             $faultStr = [];
                             foreach ($faults as $fk => $fv) {
                                 $faultStr[] = "{$fk} ×{$fv}";
                             }
                             QcInspection::create([
-                                'qc_no' => 'QC-' . str_pad((string) $qcCount, 4, '0', STR_PAD_LEFT),
+                                'qc_no' => DocumentNumber::next(QcInspection::class, 'qc_no', 'QC-', 4, 100),
                                 'order_no' => $order->order_no,
                                 'placement_index' => $pl,
                                 'placement_name' => $line?->placement ?? 'Body',

@@ -8,6 +8,7 @@ use App\Models\FabricRoll;
 use App\Models\Factory;
 use App\Models\Party;
 use App\Models\SubcontractOrder;
+use App\Support\DocumentNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -60,32 +61,26 @@ class ChallanController extends Controller
             'date_label' => ['nullable', 'string'],
         ]);
 
-        $allChallanNos = DeliveryChallan::pluck('challan_no');
-        $maxSeq = 872;
-        foreach ($allChallanNos as $cNo) {
-            if (preg_match('/(?:DC-)?(\d+)/', (string) $cNo, $matches)) {
-                $num = (int) $matches[1];
-                if ($num > $maxSeq) {
-                    $maxSeq = $num;
-                }
-            }
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->error('অনুগ্রহ করে প্রথমে লগইন করুন।', 401);
         }
-        $nextSeq = $maxSeq + 1;
-        $challanNo = 'DC-' . str_pad((string) $nextSeq, 4, '0', STR_PAD_LEFT);
+        $order = SubcontractOrder::where('order_no', $validated['order_no'])->firstOrFail();
+        $challanNo = DocumentNumber::next(DeliveryChallan::class, 'challan_no', 'DC-', 4, 872);
 
         $now = now();
         $dateLabel = $validated['date_label'] ?? $now->format('d M');
-        $signedBy = $validated['signed_by'] ?: 'ফ্যাক্টরি ইনচার্জ';
+        $signedBy = ($validated['signed_by'] ?? null) ?: 'ফ্যাক্টরি ইনচার্জ';
 
         $challan = DeliveryChallan::create([
             'challan_no' => $challanNo,
-            'factory_code' => 'f1',
-            'party_code' => $validated['party_code'],
+            'factory_code' => $factory->code,
+            'party_code' => $order->party_code,
             'order_no' => $validated['order_no'],
             'date_label' => $dateLabel,
             'rolls_json' => $validated['rolls'],
             'vehicle_no' => $validated['vehicle_no'],
-            'driver_name' => $validated['driver_name'] ?: '—',
+            'driver_name' => ($validated['driver_name'] ?? null) ?: '—',
             'driver_phone' => $validated['driver_phone'] ?? '—',
             'factory_sign_json' => [
                 'by' => $signedBy,
@@ -98,14 +93,9 @@ class ChallanController extends Controller
             ->whereIn('roll_no', $validated['rolls'])
             ->update(['challan_no' => $challanNo]);
 
-        $order = SubcontractOrder::where('order_no', $validated['order_no'])->first();
-        if ($order) {
-            $challans = $order->challans_json ?? [];
-            if (!in_array($challanNo, $challans, true)) {
-                $challans[] = $challanNo;
-                $order->update(['challans_json' => $challans]);
-            }
-        }
+        $challans = $order->challans_json ?? [];
+        $challans[] = $challanNo;
+        $order->update(['challans_json' => $challans]);
 
         return $this->success([
             'no' => $challan->challan_no,
@@ -137,7 +127,7 @@ class ChallanController extends Controller
         ]);
 
         $challan = DeliveryChallan::where('challan_no', $challanNo)->firstOrFail();
-        $signedBy = $validated['signed_by'] ?: 'ভেন্ডর প্রতিনিধি';
+        $signedBy = ($validated['signed_by'] ?? null) ?: $request->user()->name;
 
         $challan->update([
             'vendor_sign_json' => [

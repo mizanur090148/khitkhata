@@ -8,6 +8,7 @@ use App\Models\Partner;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Support\Access;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -27,13 +28,7 @@ class AuthService
      */
     public function normalizePhone(string $phone): string
     {
-        $bn = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
-        $en = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
-        $clean = str_replace($bn, $en, trim($phone));
-        $clean = preg_replace('/[\s\-]/', '', $clean);
-        $clean = preg_replace('/^\+?88/', '', $clean);
-
-        return $clean;
+        return Access::normalizePhone($phone);
     }
 
     /**
@@ -55,20 +50,11 @@ class AuthService
             }
         }
 
-        // 3. Fallback for demo credentials
+        // 3. Unknown account
         if (!$user) {
-            $isDemo = in_array(strtolower($identifier), [
-                'demo', 'admin', '01711000000', '01711889900', '01xxxxxxxxx',
-                'demo@silposetu.com', 'demo@knitkhata.com', 'owner@knitkhata.com'
+            throw ValidationException::withMessages([
+                'identifier' => ['এই মোবাইল নম্বর বা ইমেইলে কোনো অ্যাকাউন্ট পাওয়া যায়নি। অনুগ্রহ করে সাইন আপ করুন।'],
             ]);
-
-            if ($isDemo) {
-                $user = $this->createDemoUser($identifier, $role ?? 'fac');
-            } else {
-                throw ValidationException::withMessages([
-                    'identifier' => ['এই মোবাইল নম্বর বা ইমেইলে কোনো অ্যাকাউন্ট পাওয়া যায়নি। অনুগ্রহ করে সাইন আপ করুন।'],
-                ]);
-            }
         }
 
         // 4. Verify password strictly
@@ -78,11 +64,14 @@ class AuthService
             ]);
         }
 
+        if (!$user->is_active) {
+            throw ValidationException::withMessages([
+                'identifier' => ['আপনার অ্যাকাউন্টটি বর্তমানে নিষ্ক্রিয় রয়েছে। কর্তৃপক্ষের সাথে যোগাযোগ করুন।'],
+            ]);
+        }
+
         // 5. Update last login
-        $user->update([
-            'last_login_label' => 'এখন',
-            'is_active' => true,
-        ]);
+        $user->update(['last_login_label' => 'এখন']);
 
         // 6. Load relevant model relations
         if ($user->role === 'fac' && $user->factory_id) {
@@ -131,12 +120,20 @@ class AuthService
 
         $role = $data['role'] ?? 'fac';
 
+        // The phone number grants access to vendor ledgers, so it must be proven.
+        if (!$this->hasVerifiedOtp($phone)) {
+            throw ValidationException::withMessages([
+                'phone' => ['মোবাইল নম্বরটি আগে OTP দিয়ে যাচাই করুন।'],
+            ]);
+        }
+
         return DB::transaction(function () use ($data, $phone, $email, $role) {
             $user = new User();
             $user->name = $data['name'];
             $user->phone = $phone;
             $user->email = $email;
-            $user->password = Hash::make($data['password'] ?? '12345678');
+            $user->password = Hash::make($data['password']);
+            $user->is_owner = true;
             $user->role = $role;
             $user->organization_name = $data['organization_name'] ?? null;
             $user->designation = $data['designation'] ?? ($role === 'fac' ? 'মালিক' : 'প্রতিনিধি');
@@ -157,8 +154,6 @@ class AuthService
                 $user->subscription_plan = $factory->plan_code;
                 $user->billing_cycle = $factory->billing_cycle;
                 $user->trial_ends_at = $factory->trial_ends_at;
-
-                $factory->owner_id = null; // will be updated after user save
             }
 
             // Vendor Registration
@@ -194,11 +189,6 @@ class AuthService
             // Partner Registration
             if ($role === 'par') {
                 $partnerCode = 'PAR-' . strtoupper(Str::random(5));
-                $partner = Partner::create([
-                    'user_id' => 1,
-                    'partner_code' => $partnerCode,
-                    'status' => 'active',
-                ]);
                 $user->partner_code = $partnerCode;
             }
 
@@ -222,11 +212,12 @@ class AuthService
                 $supplier->saveQuietly();
             }
 
-            // Link Partner User
-            if ($role === 'par' && isset($partner)) {
-                $partner->user_id = $user->id;
-                $partner->saveQuietly();
+            // Create Partner account
+            if ($role === 'par') {
+                Partner::create(['user_id' => $user->id, 'partner_code' => $partnerCode]);
             }
+
+            AuthOtp::where('phone', $phone)->delete();
 
             $token = $user->createToken('auth-token')->plainTextToken;
 
@@ -238,12 +229,22 @@ class AuthService
     }
 
     /**
+     * Configured only for development, while no SMS gateway is connected.
+     */
+    public function demoOtp(): ?string
+    {
+        $code = config('services.otp.demo_code');
+
+        return $code ? (string) $code : null;
+    }
+
+    /**
      * Send OTP to mobile phone.
      */
     public function sendOtp(string $phone, string $purpose = 'register'): string
     {
         $phone = $this->normalizePhone($phone);
-        $code = '123456';
+        $code = $this->demoOtp() ?? (string) random_int(100000, 999999);
 
         AuthOtp::create([
             'phone' => $phone,
@@ -257,31 +258,48 @@ class AuthService
     }
 
     /**
-     * Verify OTP for mobile phone.
+     * Verify OTP for mobile phone. A code works once, for the purpose it was issued.
      */
-    public function verifyOtp(string $phone, string $code): bool
+    public function verifyOtp(string $phone, string $code, string $purpose = 'register'): bool
     {
         $phone = $this->normalizePhone($phone);
 
-        // Demo fallback allows 123456 or identical digits
-        if ($code === '123456' || preg_match('/^(\d)\1{5}$/', $code)) {
+        if ($this->demoOtp() !== null && hash_equals($this->demoOtp(), $code)) {
+            AuthOtp::create([
+                'phone' => $phone,
+                'code' => $code,
+                'purpose' => $purpose,
+                'expires_at' => Carbon::now()->addMinutes(10),
+                'is_used' => true,
+            ]);
+
             return true;
         }
 
         $otp = AuthOtp::where('phone', $phone)
             ->where('code', $code)
+            ->where('purpose', $purpose)
             ->where('is_used', false)
             ->where('expires_at', '>=', Carbon::now())
             ->latest()
             ->first();
 
-        if ($otp) {
-            $otp->is_used = true;
-            $otp->save();
-            return true;
+        if (!$otp) {
+            return false;
         }
 
-        return false;
+        $otp->update(['is_used' => true]);
+
+        return true;
+    }
+
+    private function hasVerifiedOtp(string $phone): bool
+    {
+        return AuthOtp::where('phone', $phone)
+            ->where('purpose', 'register')
+            ->where('is_used', true)
+            ->where('updated_at', '>=', Carbon::now()->subMinutes(30))
+            ->exists();
     }
 
     /**
@@ -306,7 +324,7 @@ class AuthService
             ]);
         }
 
-        if (!$this->verifyOtp($phone, $code)) {
+        if (!$this->verifyOtp($phone, $code, 'reset')) {
             throw ValidationException::withMessages([
                 'code' => ['ওটিপি কোডটি সঠিক নয় বা মেয়াদ শেষ হয়ে গেছে।'],
             ]);
@@ -314,6 +332,7 @@ class AuthService
 
         $user->password = Hash::make($newPassword);
         $user->save();
+        $user->tokens()->delete();
 
         $token = $user->createToken('auth-token')->plainTextToken;
 
@@ -343,39 +362,7 @@ class AuthService
             'subscription_plan' => $user->subscription_plan,
             'billing_cycle' => $user->billing_cycle,
             'trial_ends_at' => $user->trial_ends_at,
+            'is_owner' => (bool) $user->is_owner,
         ];
-    }
-
-    /**
-     * Create seamless Demo user if not existing in MySQL.
-     */
-    protected function createDemoUser(string $identifier, string $role): User
-    {
-        $factory = Factory::first();
-        if (!$factory) {
-            $factory = $this->tenantService->provisionFactory([
-                'name' => 'রহমান নিটিং ইন্ডাস্ট্রিজ',
-                'area' => 'গাজীপুর',
-                'phone' => '01711889900',
-                'machines_count' => 12,
-                'plan_code' => 'g',
-            ]);
-        }
-
-        $isEmail = str_contains($identifier, '@');
-        $phone = $isEmail ? '01711' . rand(100000, 999999) : $this->normalizePhone($identifier);
-        $email = $isEmail ? strtolower($identifier) : 'demo@silposetu.com';
-
-        return User::create([
-            'name' => $role === 'fac' ? 'হাজী মোঃ রফিকুল ইসলাম' : 'ডেমো ইউজার',
-            'phone' => !empty($phone) ? $phone : '01711889900',
-            'email' => $email,
-            'password' => Hash::make('demo1234'),
-            'role' => $role,
-            'factory_id' => $factory->id,
-            'organization_name' => $factory->name,
-            'designation' => $role === 'fac' ? 'মালিক / এমডি' : 'মার্চেন্ডাইজার',
-            'phone_verified_at' => Carbon::now(),
-        ]);
     }
 }

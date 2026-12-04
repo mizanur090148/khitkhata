@@ -25,6 +25,7 @@ class BillApiTest extends TestCase
             'code' => 'f1',
             'name' => 'রহমান নিটিং',
         ]);
+        $this->actingAsFactory($this->factory);
 
         $this->party = Party::create([
             'factory_id' => $this->factory->id,

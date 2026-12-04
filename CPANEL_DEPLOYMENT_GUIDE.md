@@ -64,7 +64,7 @@
 ```env
 APP_NAME="KnitKhata"
 APP_ENV=production
-APP_KEY=base64:kxCntj5AYK80WxC/gQVly1bpYk8v5wfh77ScMevPnlU=
+APP_KEY=
 APP_DEBUG=false
 APP_URL=https://yourdomain.com
 FRONTEND_URL=https://yourdomain.com
@@ -82,6 +82,8 @@ CACHE_STORE=file
 QUEUE_CONNECTION=sync
 FILESYSTEM_DISK=local
 ```
+`APP_KEY` খালি রাখবেন না: সার্ভারে `php artisan key:generate` চালান। ডিপ্লয়ের পর `php artisan migrate --force` চালান।
+
 4. **Save Changes** ক্লিক করে সেভ করুন।
 
 ---

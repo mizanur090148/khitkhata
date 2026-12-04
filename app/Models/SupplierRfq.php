@@ -2,10 +2,16 @@
 
 namespace App\Models;
 
+use App\Scopes\FactoryCodeScope;
 use Illuminate\Database\Eloquent\Model;
 
 class SupplierRfq extends Model
 {
+    protected static function booted(): void
+    {
+        static::addGlobalScope(new FactoryCodeScope());
+    }
+
     protected $fillable = [
         'rfq_no',
         'factory_code',

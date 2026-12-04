@@ -12,6 +12,8 @@ use App\Models\SubcontractPost;
 use App\Models\Supplier;
 use App\Models\SupplierRfq;
 use App\Services\SubcontractMatchService;
+use App\Support\Access;
+use App\Support\DocumentNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -48,7 +50,7 @@ class PublicAndMarketplaceController extends Controller
             'category' => $validated['category'],
             'shift_label' => $validated['shift_label'] ?? 'শিফট A / B',
             'experience_label' => $validated['experience_label'] ?? 'কমপক্ষে ১ বছর',
-            'salary_label' => $validated['salary_label'] ?: 'আলোচনা সাপেক্ষে',
+            'salary_label' => ($validated['salary_label'] ?? null) ?: 'আলোচনা সাপেক্ষে',
             'posted_label' => 'এইমাত্র',
             'contact_phone' => $validated['contact_phone'],
             'is_new' => true,
@@ -95,16 +97,16 @@ class PublicAndMarketplaceController extends Controller
             'note' => ['nullable', 'string'],
         ]);
 
-        $rfqNo = 'RFQ-' . (SupplierRfq::count() + 119);
+        $rfqNo = DocumentNumber::next(SupplierRfq::class, 'rfq_no', 'RFQ-', 3, 118);
         $rfq = SupplierRfq::create([
             'rfq_no' => $rfqNo,
-            'factory_code' => 'f1',
+            'factory_code' => Access::factoryCode($request->user()) ?? '—',
             'category' => $validated['category'] ?? 'spare',
             'item_name' => $validated['item_name'],
             'qty_label' => $validated['qty_label'],
             'area' => $validated['area'] ?? 'গাজীপুর',
-            'phone' => $validated['phone'] ?? '01711000000',
-            'need_by_label' => '10 Oct',
+            'phone' => $validated['phone'] ?? $request->user()->phone,
+            'need_by_label' => now()->addWeek()->format('d M'),
             'status' => 'new',
             'note' => $validated['note'] ?? '',
         ]);
@@ -124,7 +126,7 @@ class PublicAndMarketplaceController extends Controller
         $rfq->update([
             'status' => 'quoted',
             'quoted_price' => $validated['quoted_price'],
-            'delivery_days' => $validated['delivery_days'] ?: '১ দিন',
+            'delivery_days' => ($validated['delivery_days'] ?? null) ?: '১ দিন',
             'note' => $validated['note'] ?? $rfq->note,
         ]);
 
@@ -151,7 +153,7 @@ class PublicAndMarketplaceController extends Controller
     public function sendMessage(Request $request, string $threadCode): JsonResponse
     {
         $validated = $request->validate([
-            'sender_side' => ['required', 'string'], // fac, ven, sys, me, them
+            'sender_side' => ['nullable', 'string'], // ignored: derived from the signed-in user
             'sender_name' => ['nullable', 'string'],
             'txt' => ['nullable', 'string'],
             'voice' => ['nullable', 'array'],
@@ -161,9 +163,10 @@ class PublicAndMarketplaceController extends Controller
 
         $thread = MessageThread::where('thread_code', $threadCode)->firstOrFail();
         $msgs = $thread->messages_json ?? [];
+        $side = Access::isVendor($request->user()) ? 'ven' : 'fac';
         $msgs[] = array_filter([
-            's' => $validated['sender_side'],
-            'who' => $validated['sender_side'] === 'ven' ? 'me' : ($validated['sender_side'] === 'sys' ? 'sys' : 'them'),
+            's' => $side,
+            'who' => $side === 'ven' ? 'me' : 'them',
             'n' => $validated['sender_name'] ?? '',
             't' => 'এখন',
             'txt' => $validated['txt'] ?? null,
@@ -208,7 +211,11 @@ class PublicAndMarketplaceController extends Controller
             'description' => ['nullable', 'string'],
         ]);
 
-        $post = SubcontractPost::create($validated + ['status' => 'open']);
+        $post = SubcontractPost::create($validated + [
+            'status' => 'open',
+            'user_id' => $request->user()->id,
+            'factory_id' => Access::factoryId($request->user()),
+        ]);
         $matches = $this->matchService->matchFactoriesForPost($post);
 
         return $this->success([

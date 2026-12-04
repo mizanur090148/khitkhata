@@ -35,4 +35,10 @@ return [
         ],
     ],
 
+
+    // Fixed OTP for development while no SMS gateway is connected. Never set on a public server.
+    'otp' => [
+        'demo_code' => env('OTP_DEMO_CODE'),
+    ],
+
 ];

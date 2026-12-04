@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Models\Factory;
+use App\Models\FabricRoll;
 use App\Models\OrderLine;
 use App\Models\SubcontractOrder;
 use Illuminate\Http\JsonResponse;

@@ -3,8 +3,8 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Models\User;
 use App\Services\AuthService;
+use App\Support\Access;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -53,7 +53,9 @@ class AuthController extends Controller
         } catch (ValidationException $e) {
             return $this->error($e->getMessage(), 401, $e->errors());
         } catch (\Throwable $e) {
-            return $this->error('সাইন ইন করতে সমস্যা হয়েছে: ' . $e->getMessage(), 500);
+            report($e);
+
+            return $this->error('সাইন ইন করতে সমস্যা হয়েছে।', 500);
         }
     }
 
@@ -95,7 +97,9 @@ class AuthController extends Controller
         } catch (ValidationException $e) {
             return $this->error($e->getMessage(), 422, $e->errors());
         } catch (\Throwable $e) {
-            return $this->error('অ্যাকাউন্ট খুলতে ত্রুটি হয়েছে: ' . $e->getMessage(), 500);
+            report($e);
+
+            return $this->error('অ্যাকাউন্ট খুলতে ত্রুটি হয়েছে।', 500);
         }
     }
 
@@ -109,17 +113,17 @@ class AuthController extends Controller
             'purpose' => ['nullable', 'string', 'in:register,login,reset'],
         ]);
 
-        try {
-            $code = $this->authService->sendOtp($validated['phone'], $validated['purpose'] ?? 'register');
-
-            return $this->success([
-                'phone' => $validated['phone'],
-                'expires_in_minutes' => 10,
-                'demo_code' => $code ?? '123456',
-            ], 'আপনার মোবাইল নম্বরে ৬ সংখ্যার OTP পাঠানো হয়েছে।');
-        } catch (\Throwable $e) {
-            return $this->error('OTP পাঠাতে ত্রুটি হয়েছে: ' . $e->getMessage(), 500);
+        if ($this->authService->demoOtp() === null) {
+            return $this->error('এসএমএস সার্ভিস এখনো চালু করা হয়নি।', 503);
         }
+
+        $code = $this->authService->sendOtp($validated['phone'], $validated['purpose'] ?? 'register');
+
+        return $this->success([
+            'phone' => $validated['phone'],
+            'expires_in_minutes' => 10,
+            'demo_code' => $code,
+        ], 'আপনার মোবাইল নম্বরে ৬ সংখ্যার OTP পাঠানো হয়েছে।');
     }
 
     /**
@@ -169,7 +173,9 @@ class AuthController extends Controller
         } catch (ValidationException $e) {
             return $this->error($e->getMessage(), 422, $e->errors());
         } catch (\Throwable $e) {
-            return $this->error('পাসওয়ার্ড রিসেট করতে ত্রুটি হয়েছে: ' . $e->getMessage(), 500);
+            report($e);
+
+            return $this->error('পাসওয়ার্ড রিসেট করতে ত্রুটি হয়েছে।', 500);
         }
     }
 
@@ -191,6 +197,9 @@ class AuthController extends Controller
             'vendor' => $user->vendor,
             'supplier' => $user->supplier,
             'partner' => $user->partner,
+            'vendor_parties' => Access::isVendor($user)
+                ? Access::vendorParties($user)->map->only(['id', 'code', 'name', 'factory_id'])
+                : [],
         ]);
     }
 
@@ -199,16 +208,20 @@ class AuthController extends Controller
      */
     public function updateProfile(Request $request): JsonResponse
     {
-        $user = $request->user() ?? User::first();
-        if ($user) {
-            $user->update([
-                'name' => $request->input('name', $user->name),
-                'email' => $request->input('email', $user->email),
-                'designation' => $request->input('designation', $user->designation),
-                'organization_name' => $request->input('organization_name', $user->organization_name),
-                'profile_json' => $request->input('profile', $user->profile_json),
-            ]);
+        $user = $request->user();
+        $validated = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:120'],
+            'email' => ['nullable', 'email', 'max:150', 'unique:users,email,' . $user->id],
+            'designation' => ['nullable', 'string', 'max:100'],
+            'organization_name' => ['nullable', 'string', 'max:180'],
+            'profile' => ['nullable', 'array'],
+        ]);
+
+        if (array_key_exists('profile', $validated)) {
+            $validated['profile_json'] = $validated['profile'];
+            unset($validated['profile']);
         }
+        $user->update($validated);
 
         return $this->success($user, 'প্রোফাইল তথ্য সফলভাবে সেভ হয়েছে');
     }

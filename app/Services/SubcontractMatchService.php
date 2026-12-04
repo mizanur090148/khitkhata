@@ -15,7 +15,7 @@ class SubcontractMatchService
      */
     public function findMatchingFreeMachines(?int $dia = null, ?int $gauge = null, ?string $area = null): Collection
     {
-        $query = FactoryMachine::with('factory')
+        $query = FactoryMachine::withoutTenancy()->with('factory:id,code,name,area,ontime_delivery_pct,qc_reject_pct')
             ->where('broadcast_free', true);
 
         if ($dia) {
@@ -43,7 +43,7 @@ class SubcontractMatchService
      */
     public function matchFactoriesForPost(SubcontractPost $post): array
     {
-        $factories = Factory::with('machines')->get();
+        $factories = Factory::with(['machines' => fn ($q) => $q->withoutGlobalScopes()])->get();
         $matches = [];
 
         foreach ($factories as $factory) {

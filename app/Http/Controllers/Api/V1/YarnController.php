@@ -28,8 +28,8 @@ class YarnController extends Controller
         $yarnIn = $order->yarn_in_json ?? [];
         $yarnIn[] = [
             'count' => $validated['count'],
-            'spinner' => $validated['spinner'] ?: '—',
-            'lot' => $validated['lot'] ?: '—',
+            'spinner' => ($validated['spinner'] ?? null) ?: '—',
+            'lot' => ($validated['lot'] ?? null) ?: '—',
             'bags' => (int) ($validated['bags'] ?? 0),
             'kg' => (float) $validated['kg'],
         ];
@@ -79,7 +79,7 @@ class YarnController extends Controller
         $returns = $order->yarn_returns_json ?? [];
 
         $challanNo = 'YRC-' . str_pad((string) (count($returns) + 1), 3, '0', STR_PAD_LEFT);
-        $dateLabel = $validated['date_label'] ?: now()->format('d M');
+        $dateLabel = ($validated['date_label'] ?? null) ?: now()->format('d M');
 
         $returns[] = [
             'challan_no' => $challanNo,

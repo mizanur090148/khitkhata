@@ -8,6 +8,7 @@ use App\Models\DeliveryChallan;
 use App\Models\Factory;
 use App\Models\Party;
 use App\Models\SubcontractOrder;
+use App\Support\Access;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,21 +17,17 @@ class PartyController extends Controller
 {
         public function getParties(Request $request): JsonResponse
     {
-        $factory = $this->resolveActiveFactory($request);
-        if (!$factory) {
-            return $this->success([], 'পার্টি তালিকা খালি');
-        }
-        $parties = Party::where('factory_id', $factory->id)->orderBy('id', 'desc')->get();
+        // Factory and vendor rows are isolated by tenant scopes.
+        $parties = Party::with('factory:id,code,name')->orderBy('id', 'desc')->get();
 
-        $ordersCount = SubcontractOrder::where('factory_id', $factory->id)
-            ->selectRaw('party_code, count(*) as cnt')
-            ->groupBy('party_code')
-            ->pluck('cnt', 'party_code');
+        $ordersCount = SubcontractOrder::selectRaw('party_id, count(*) as cnt')
+            ->groupBy('party_id')
+            ->pluck('cnt', 'party_id');
 
-        $bills = Bill::where('factory_code', $factory->code)->get();
+        $bills = Bill::get();
 
         $data = $parties->map(function (Party $p) use ($ordersCount, $bills) {
-            $partyBills = $bills->where('party_code', $p->code);
+            $partyBills = $bills->where('party_code', $p->code)->where('factory_code', $p->factory?->code);
             $totalBilled = $partyBills->sum(function ($b) {
                 $lines = is_array($b->lines_json) ? $b->lines_json : json_decode($b->lines_json ?? '[]', true);
                 $amt = 0;
@@ -65,7 +62,8 @@ class PartyController extends Controller
                 'open' => (float)$p->opening_balance,
                 'added' => $p->added_date ? $p->added_date->format('Y-m-d') : date('Y-m-d'),
                 'on' => (bool)$p->is_active,
-                'orders_count' => (int)($ordersCount[$p->code] ?? 0),
+                'orders_count' => (int)($ordersCount[$p->id] ?? 0),
+                'factory_name' => $p->factory?->name,
                 'due' => $due,
             ];
         });
@@ -113,7 +111,41 @@ class PartyController extends Controller
         return $this->success(null, "\"{$partyName}\" পার্টি মুছে ফেলা হয়েছে");
     }
 
-        public function storeParty(Request $request): JsonResponse
+        public function updateParty(Request $request, int|string $id): JsonResponse
+    {
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->error('অনুগ্রহ করে প্রথমে লগইন করুন।', 401);
+        }
+        $party = Party::where(fn ($q) => $q->where('id', $id)->orWhere('code', $id))->firstOrFail();
+
+        $validated = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:150'],
+            'type' => ['sometimes', 'required', 'string', 'in:ven,sup'],
+            'addr' => ['nullable', 'string'],
+            'contact' => ['nullable', 'string'],
+            'phone' => ['nullable', 'string', 'max:30'],
+            'email' => ['nullable', 'string'],
+            'bin' => ['nullable', 'string'],
+            'rate' => ['nullable', 'numeric'],
+            'terms' => ['nullable', 'string'],
+        ]);
+
+        $columns = [
+            'name' => 'name', 'type' => 'type', 'addr' => 'address', 'contact' => 'contact_person',
+            'phone' => 'phone', 'email' => 'email', 'bin' => 'bin_tin', 'rate' => 'default_rate_tk', 'terms' => 'payment_terms',
+        ];
+        foreach ($columns as $input => $column) {
+            if (array_key_exists($input, $validated) && $validated[$input] !== null) {
+                $party->{$column} = $input === 'phone' ? Access::normalizePhone($validated[$input]) : $validated[$input];
+            }
+        }
+        $party->save();
+
+        return $this->success($party, "{$party->name} এর তথ্য আপডেট হয়েছে।");
+    }
+
+    public function storeParty(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
@@ -144,9 +176,9 @@ class PartyController extends Controller
             'code' => $code,
             'name' => trim($validated['name']),
             'type' => $validated['type'],
-            'address' => $validated['addr'] ?: '—',
-            'contact_person' => $validated['contact'] ?: '—',
-            'phone' => $validated['phone'] ?: '—',
+            'address' => ($validated['addr'] ?? null) ?: '—',
+            'contact_person' => ($validated['contact'] ?? null) ?: '—',
+            'phone' => !empty($validated['phone']) ? Access::normalizePhone($validated['phone']) : '—',
             'email' => $validated['email'] ?? '',
             'bin_tin' => $validated['bin'] ?? '',
             'default_rate_tk' => (float) ($validated['rate'] ?? 0),

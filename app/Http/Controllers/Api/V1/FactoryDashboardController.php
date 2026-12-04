@@ -78,11 +78,6 @@ class FactoryDashboardController extends Controller
         $todayLogsKg = (float) $todayProdQuery->sum('qty_kg');
         $todayProdMachinesCount = $todayProdQuery->distinct('machine_code')->count('machine_code');
 
-        if ($todayLogsKg <= 0) {
-            $todayLogsKg = (float) Production::whereIn('subcontract_order_id', $orderIds)->sum('qty_kg');
-            $todayProdMachinesCount = Production::whereIn('subcontract_order_id', $orderIds)->distinct('machine_code')->count('machine_code');
-        }
-
         // 2. Subcontract Orders & Progress
         $allOrders = SubcontractOrder::where('factory_id', $factory->id)->get();
         $runningOrders = $allOrders->filter(fn ($o) => in_array(strtolower($o->status), ['run', 'running']));
@@ -141,17 +136,12 @@ class FactoryDashboardController extends Controller
             ->whereDate('created_at', Carbon::today())
             ->get()
             ->groupBy('machine_code');
-        if ($prodByMachine->isEmpty()) {
-            $prodByMachine = Production::whereIn('subcontract_order_id', $orderIds)->get()->groupBy('machine_code');
-        }
 
         // Assigned employees
         $assignedEmployees = Employee::where('factory_id', $factory->id)
             ->whereNotNull('machine_assigned')
             ->pluck('name', 'machine_assigned')
             ->toArray();
-
-        $allEmployees = Employee::where('factory_id', $factory->id)->pluck('name')->toArray();
 
         $orderFabrics = SubcontractOrder::where('factory_id', $factory->id)->pluck('fabric_summary', 'order_no')->toArray();
 
@@ -161,9 +151,9 @@ class FactoryDashboardController extends Controller
         $downMcCount = 0;
         $broadcastFreeCount = 0;
 
-        $machineList = $machines->map(function ($m, $index) use (
+        $machineList = $machines->map(function ($m) use (
             &$runningMcCount, &$idleMcCount, &$waitMcCount, &$downMcCount, &$broadcastFreeCount,
-            $prodByMachine, $assignedEmployees, $allEmployees, $orderFabrics
+            $prodByMachine, $assignedEmployees, $orderFabrics
         ) {
             $st = strtolower($m->status ?? '');
             $normalizedStatus = 'idle';
@@ -189,13 +179,10 @@ class FactoryDashboardController extends Controller
             $mcLogs = $prodByMachine->get($m->code);
             $operator = $mcLogs?->last()?->operator_name
                 ?? $assignedEmployees[$m->code]
-                ?? (!empty($allEmployees) ? $allEmployees[$index % count($allEmployees)] : '—');
+                ?? '—';
 
             // Real kg produced today
             $todayKg = (float) ($mcLogs ? $mcLogs->sum('qty_kg') : 0);
-            if ($todayKg <= 0 && $normalizedStatus === 'run') {
-                $todayKg = round((float) ($m->daily_capacity_kg ?: 190) * 0.95, 1);
-            }
 
             $orderNo = $m->current_order_no;
             $fabricDesc = $orderNo && isset($orderFabrics[$orderNo])
@@ -238,7 +225,7 @@ class FactoryDashboardController extends Controller
             }
             $paidSum = 0;
             foreach (($b->payments_json ?? []) as $pm) {
-                $paidSum += $pm['amount'] ?? 0;
+                $paidSum += $pm['amt'] ?? $pm['amount'] ?? 0;
             }
             $due = max(0, $lineSum - $paidSum);
             if ($due > 0) {
@@ -249,7 +236,8 @@ class FactoryDashboardController extends Controller
         $receivablePartiesCount = count($partiesWithDue);
 
         // 5. Today's Factory Expenses from Database
-        $expenseQuery = FactoryExpense::where('factory_id', $factory->id);
+        $expenseQuery = FactoryExpense::where('factory_id', $factory->id)
+            ->whereDate('expense_date', Carbon::today());
         $todayExpenseAmount = (float) $expenseQuery->sum('amount_tk');
         $todayExpenseCount = $expenseQuery->count();
 
@@ -364,12 +352,12 @@ class FactoryDashboardController extends Controller
                 return [
                     'id' => $post->id,
                     'title' => $post->title,
-                    'buyer' => $post->description && str_contains($post->title, 'জরুরি') ? 'ABC Fashion Ltd' : 'Next Sourcing BD',
+                    'buyer' => '—',
                     'fabric' => $post->fabric_type ?? 'Single Jersey / Pique',
-                    'qty_kg' => (int) ($post->quantity_kg ?: 5000),
+                    'qty_kg' => (float) $post->quantity_kg,
                     'target_rate' => $post->target_rate_tk ? "৳{$post->target_rate_tk}/kg" : '৳১৪–১৬/kg',
                     'location' => $post->location ?? 'গাজীপুর',
-                    'delivery_date' => $post->delivery_deadline ? Carbon::parse($post->delivery_deadline)->format('d M Y') : '২০ অক্টোবর ২০২৬',
+                    'delivery_date' => $post->delivery_deadline ? Carbon::parse($post->delivery_deadline)->format('d M Y') : '—',
                 ];
             });
 
@@ -444,13 +432,12 @@ class FactoryDashboardController extends Controller
             $order = $orderNo ? SubcontractOrder::where('factory_id', $factory->id)->where('order_no', $orderNo)->first() : null;
 
             if (! $order) {
-                $order = SubcontractOrder::where('factory_id', $factory->id)->first();
-                $orderNo = $order ? $order->order_no : 'SC-2610-014';
+                return $this->error('প্রোডাকশন এন্ট্রির জন্য একটি সঠিক অর্ডার নির্বাচন করুন।', 422);
             }
 
             // 1. Create Production
             $employeeId = Employee::where('name', $validated['operator_name'])->value('id');
-            $userId = auth()->id() ?? auth('sanctum')->id() ?? $request->user()?->id ?? null;
+            $userId = auth('sanctum')->id();
 
             $log = Production::create([
                 'subcontract_order_id' => $order->id,
@@ -464,15 +451,15 @@ class FactoryDashboardController extends Controller
                 'operator_name' => $validated['operator_name'],
                 'qty_kg' => $validated['net_kg'],
                 'rolls_count' => $validated['rolls_count'],
-                'yarn_lot' => 'LOT-SQ-884',
-                'fault_code' => $validated['reject_kg'] > 0 ? 'Defect' : null,
+                'yarn_lot' => '—',
+                'fault_code' => ($validated['reject_kg'] ?? 0) > 0 ? 'Defect' : null,
             ]);
 
             // 2. Generate Fabric Rolls
             $rolls = [];
             $avgRollKg = round($validated['net_kg'] / $validated['rolls_count'], 2);
             for ($i = 1; $i <= $validated['rolls_count']; $i++) {
-                $rollNo = "{$validated['machine_code']}/" . str_pad((string) (FabricRoll::count() + $i), 3, '0', STR_PAD_LEFT);
+                $rollNo = "{$validated['machine_code']}/" . str_pad((string) (FabricRoll::where('order_no', $orderNo)->where('machine_code', $validated['machine_code'])->count() + 1), 3, '0', STR_PAD_LEFT);
                 $rolls[] = FabricRoll::create([
                     'roll_no' => $rollNo,
                     'jc_seq' => str_pad((string) $i, 3, '0', STR_PAD_LEFT),
@@ -483,15 +470,13 @@ class FactoryDashboardController extends Controller
                     'shift' => $validated['shift'],
                     'operator_name' => $validated['operator_name'],
                     'weight_kg' => $avgRollKg,
-                    'yarn_lot' => 'LOT-SQ-884',
-                    'faults_json' => $validated['reject_kg'] > 0 ? ['reject_kg' => $validated['reject_kg']] : null,
+                    'yarn_lot' => '—',
+                    'faults_json' => ($validated['reject_kg'] ?? 0) > 0 ? ['reject_kg' => $validated['reject_kg']] : null,
                 ]);
             }
 
             // 3. Update order knitted kg
-            if ($order) {
-                $order->increment('done_kg', $validated['net_kg']);
-            }
+            $order->increment('done_kg', $validated['net_kg']);
 
             // 4. Update machine current status
             if ($machine) {
@@ -531,7 +516,10 @@ class FactoryDashboardController extends Controller
 
         $newStatus = $validated['status'];
         if ($newStatus === 'run') {
-            $orderNo = $validated['order_no'] ?? ($machine->current_order_no ?: 'SC-2610-014');
+            $orderNo = $validated['order_no'] ?? $machine->current_order_no;
+            if (!$orderNo || !SubcontractOrder::where('order_no', $orderNo)->exists()) {
+                return $this->error('মেশিন চালু করতে একটি অর্ডার নির্বাচন করুন।', 422);
+            }
             $machine->status = "run:{$orderNo}";
             $machine->current_order_no = $orderNo;
             $machine->broadcast_free = false;
@@ -636,7 +624,7 @@ class FactoryDashboardController extends Controller
     public function submitQuotation(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'subcontract_post_id' => ['required', 'integer'],
+            'subcontract_post_id' => ['required', 'integer', 'exists:subcontract_posts,id'],
             'offered_rate_tk' => ['required', 'numeric', 'min:1'],
             'estimated_days' => ['nullable', 'integer', 'min:1'],
             'allocated_machines' => ['nullable', 'integer', 'min:1'],

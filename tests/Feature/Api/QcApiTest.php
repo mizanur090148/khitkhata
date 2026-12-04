@@ -21,6 +21,7 @@ class QcApiTest extends TestCase
             'code' => 'f1',
             'name' => 'রহমান নিটিং',
         ]);
+        $this->actingAsFactory($this->factory);
     }
 
     public function test_can_list_qc_inspections(): void
@@ -64,6 +65,11 @@ class QcApiTest extends TestCase
 
     public function test_can_store_qc_inspection(): void
     {
+        SubcontractOrder::create([
+            'factory_id' => $this->factory->id, 'party_id' => $party->id ?? null, 'party_code' => 'abc',
+            'order_no' => 'ORD-26-0891', 'fabric_summary' => 'Single Jersey', 'total_qty_kg' => 100, 'status' => 'run',
+        ]);
+
         $payload = [
             'order_no' => 'ORD-26-0891',
             'placement_index' => 0,
@@ -93,6 +99,17 @@ class QcApiTest extends TestCase
 
     public function test_can_sign_qc_inspection(): void
     {
+        $party = \App\Models\Party::create([
+            'factory_id' => $this->factory->id, 'code' => 'abc', 'name' => 'ABC', 'type' => 'ven', 'phone' => '01711555666',
+        ]);
+        SubcontractOrder::create([
+            'factory_id' => $this->factory->id, 'party_id' => $party->id ?? null, 'party_code' => 'abc',
+            'order_no' => 'ORD-26-0891', 'fabric_summary' => 'Single Jersey', 'total_qty_kg' => 100, 'status' => 'run',
+        ]);
+        \Laravel\Sanctum\Sanctum::actingAs(\App\Models\User::create([
+            'name' => 'Vendor', 'phone' => '01711555666', 'password' => 'password123', 'role' => 'ven', 'is_active' => true,
+        ]));
+
         $qc = QcInspection::create([
             'qc_no' => 'QC-2610-999',
             'order_no' => 'ORD-26-0891',

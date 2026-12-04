@@ -37,7 +37,7 @@ class KnitKhataDomainServiceTest extends TestCase
 
     public function test_get_bootstrap_payload_returns_expected_keys(): void
     {
-        $payload = $this->service->getBootstrapPayload();
+        $payload = $this->service->getBootstrapPayload($this->factory);
 
         $this->assertIsArray($payload);
         $this->assertArrayHasKey('factory', $payload);
@@ -109,7 +109,7 @@ class KnitKhataDomainServiceTest extends TestCase
             'daily_capacity_kg' => 190,
         ]);
 
-        $payload = $this->service->getBootstrapPayload();
+        $payload = $this->service->getBootstrapPayload($this->factory);
         $machines = collect($payload['machines'])->keyBy('code');
 
         $this->assertTrue($machines->has('M-01'));
@@ -162,7 +162,7 @@ class KnitKhataDomainServiceTest extends TestCase
             ],
         ]);
 
-        $payload = $this->service->getBootstrapPayload();
+        $payload = $this->service->getBootstrapPayload($this->factory);
 
         $this->assertCount(2, $payload['yarns']);
         $this->assertEquals('SC-2610-014', $payload['yarns'][0]['orderId']);

@@ -553,6 +553,7 @@ class DatabaseSeeder extends Seeder
         ];
         foreach ($storeItems as $si) {
             StoreItem::create([
+                'factory_id' => $f1->id,
                 'item_code' => $si['id'],
                 'name' => $si['name'],
                 'category' => $si['cat'],
@@ -573,6 +574,7 @@ class DatabaseSeeder extends Seeder
         ];
         foreach ($issueLogs as $il) {
             StoreIssueLog::create([
+                'factory_id' => $f1->id,
                 'item_code' => $il['id'],
                 'date_label' => $il['d'],
                 'machine_code' => $il['m'],

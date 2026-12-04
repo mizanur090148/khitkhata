@@ -4,29 +4,19 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\FabricRoll;
-use App\Models\Factory;
 use App\Models\QcInspection;
 use App\Models\SubcontractOrder;
+use App\Support\Access;
+use App\Support\DocumentNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class QcController extends Controller
 {
-    protected function resolveFactory(Request $request): ?Factory
-    {
-        return $this->resolveActiveFactory($request);
-    }
-
     public function getQcInspections(Request $request): JsonResponse
     {
-        $factory = $this->resolveFactory($request);
-        if (!$factory) {
-            return $this->success([], 'QC তালিকা খালি');
-        }
-        $factoryOrderNos = SubcontractOrder::where('factory_id', $factory->id)->pluck('order_no');
-
-        $query = QcInspection::whereIn('order_no', $factoryOrderNos);
+        $query = QcInspection::query();
         if ($request->has('order_no')) {
             $query->where('order_no', $request->query('order_no'));
         }
@@ -63,20 +53,13 @@ class QcController extends Controller
             'signed_by' => ['required', 'string'],
         ]);
 
-        $maxNum = 100;
-        foreach (QcInspection::pluck('qc_no') as $numStr) {
-            if (preg_match('/QC-(\d+)/', (string) $numStr, $m)) {
-                $val = (int) $m[1];
-                if ($val > $maxNum) {
-                    $maxNum = $val;
-                }
-            }
+        $side = $this->sideOf($request);
+        if ($validated['side'] !== $side) {
+            return $this->error('অন্য পক্ষের হয়ে সাইন করা যাবে না।', 403);
         }
-        $candidateNum = $maxNum + 1;
-        do {
-            $qcNo = 'QC-' . str_pad((string) $candidateNum, 4, '0', STR_PAD_LEFT);
-            $candidateNum++;
-        } while (QcInspection::where('qc_no', $qcNo)->exists());
+
+        $order = SubcontractOrder::where('order_no', $validated['order_no'])->firstOrFail();
+        $qcNo = DocumentNumber::next(QcInspection::class, 'qc_no', 'QC-', 4, 100);
 
         $blank = ['v' => null, 'by' => '', 'at' => '', 'note' => ''];
         $nowStamp = now()->format('d M, H:i');
@@ -87,8 +70,7 @@ class QcController extends Controller
             'note' => $validated['note'] ?? '',
         ];
 
-        $order = SubcontractOrder::where('order_no', $validated['order_no'])->first();
-        $line = $order?->lines()->where('line_index', $validated['placement_index'])->first();
+        $line = $order->lines()->where('line_index', $validated['placement_index'])->first();
 
         $qc = QcInspection::create([
             'qc_no' => $qcNo,
@@ -133,6 +115,10 @@ class QcController extends Controller
             'note' => ['nullable', 'string'],
             'action_taken' => ['nullable', 'string'],
         ]);
+
+        if ($validated['side'] !== $this->sideOf($request)) {
+            return $this->error('অন্য পক্ষের হয়ে সাইন করা যাবে না।', 403);
+        }
 
         $qc = QcInspection::where('qc_no', $qcNo)->firstOrFail();
         $signData = [
@@ -198,5 +184,10 @@ class QcController extends Controller
         ];
 
         return $this->success($item, 'সিদ্ধান্ত সংরক্ষিত হয়েছে');
+    }
+
+    private function sideOf(Request $request): string
+    {
+        return Access::isVendor($request->user()) ? 'ven' : 'fac';
     }
 }

@@ -2,12 +2,18 @@
 
 namespace App\Models;
 
+use App\Scopes\ViaOrderScope;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Production extends Model
 {
     protected $table = 'productions';
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope(new ViaOrderScope('subcontract_order_id', 'id'));
+    }
 
     protected $fillable = [
         'subcontract_order_id',

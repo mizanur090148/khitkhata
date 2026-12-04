@@ -26,6 +26,7 @@ use App\Models\SubcontractPost;
 use App\Models\Supplier;
 use App\Models\SupplierRfq;
 use App\Models\User;
+use App\Support\Access;
 
 class KnitKhataDomainService
 {
@@ -39,8 +40,16 @@ class KnitKhataDomainService
         $factoryId = $primaryFactory?->id;
         $factoryCode = $primaryFactory?->code;
 
-        $partyList = $factoryId
-            ? Party::where('factory_id', $factoryId)->orderBy('id', 'desc')->get()
+        $user = Access::user();
+        $isVendor = Access::isVendor($user);
+        $vendorParties = $isVendor ? Access::vendorParties($user) : collect();
+        // A factory or a vendor; anyone else only receives public directory data.
+        $portal = $factoryId !== null || $isVendor;
+        // Vendors have no factory of their own; their rows are isolated by tenant scopes.
+        $ownFactory = fn ($query, string $column, $value) => $value ? $query->where($column, $value) : $query;
+
+        $partyList = $portal
+            ? $ownFactory(Party::query(), 'factory_id', $factoryId)->orderBy('id', 'desc')->get()
             : collect();
 
         $parties = $partyList
@@ -78,9 +87,8 @@ class KnitKhataDomainService
             }
         }
 
-        $factoryOrdersCollection = $factoryId
-            ? SubcontractOrder::with(['lines', 'qcInspections', 'party'])
-                ->where('factory_id', $factoryId)
+        $factoryOrdersCollection = $portal
+            ? $ownFactory(SubcontractOrder::with(['lines', 'qcInspections', 'party']), 'factory_id', $factoryId)
                 ->orderBy('id')
                 ->get()
             : collect();
@@ -194,8 +202,8 @@ class KnitKhataDomainService
             ])->values()->all()
             : [];
 
-        $challans = $factoryCode
-            ? DeliveryChallan::where('factory_code', $factoryCode)->orderByDesc('id')->get()->map(fn (DeliveryChallan $c) => [
+        $challans = $portal
+            ? $ownFactory(DeliveryChallan::query(), 'factory_code', $factoryCode)->orderByDesc('id')->get()->map(fn (DeliveryChallan $c) => [
                 'no' => $c->challan_no,
                 'f' => $c->factory_code,
                 'v' => $c->party_code,
@@ -210,8 +218,8 @@ class KnitKhataDomainService
             ])->values()->all()
             : [];
 
-        $bills = $factoryCode
-            ? Bill::where('factory_code', $factoryCode)->orderBy('id')->get()->map(fn (Bill $b) => [
+        $bills = $portal
+            ? $ownFactory(Bill::query(), 'factory_code', $factoryCode)->orderBy('id')->get()->map(fn (Bill $b) => [
                 'no' => $b->bill_no,
                 'f' => $b->factory_code,
                 'date' => $b->bill_date ? $b->bill_date->format('Y-m-d') : '2026-10-01',
@@ -222,7 +230,7 @@ class KnitKhataDomainService
             ])->values()->all()
             : [];
 
-        $storeItems = StoreItem::orderBy('id')->get()->map(fn (StoreItem $s) => [
+        $storeItems = ($factoryId ? StoreItem::where('factory_id', $factoryId)->orderBy('id')->get() : collect())->map(fn (StoreItem $s) => [
             'id' => $s->item_code,
             'name' => $s->name,
             'cat' => $s->category,
@@ -233,7 +241,7 @@ class KnitKhataDomainService
             'rfq' => (bool) $s->rfq_sent,
         ])->values()->all();
 
-        $storeIssueLogs = StoreIssueLog::orderByDesc('id')->get()->map(fn (StoreIssueLog $l) => [
+        $storeIssueLogs = ($factoryId ? StoreIssueLog::where('factory_id', $factoryId)->orderByDesc('id')->get() : collect())->map(fn (StoreIssueLog $l) => [
             'd' => $l->date_label,
             'id' => $l->item_code,
             'm' => $l->machine_code,
@@ -258,8 +266,8 @@ class KnitKhataDomainService
             ])->values()->all()
             : [];
 
-        $threads = $factoryCode
-            ? MessageThread::where('factory_code', $factoryCode)->orderBy('id')->get()->map(fn (MessageThread $t) => [
+        $threads = $portal
+            ? $ownFactory(MessageThread::query(), 'factory_code', $factoryCode)->orderBy('id')->get()->map(fn (MessageThread $t) => [
                 'id' => $t->thread_code,
                 'f' => $t->factory_code,
                 'v' => $t->party_code,
@@ -313,7 +321,8 @@ class KnitKhataDomainService
             'sp' => (bool) $s->is_sponsored,
         ])->values()->all();
 
-        $supplierRfqs = SupplierRfq::orderByDesc('id')->get()->map(fn (SupplierRfq $r) => [
+        $rfqQuery = $factoryCode ? SupplierRfq::where('factory_code', $factoryCode) : ($user?->role === 'sup' ? SupplierRfq::query() : null);
+        $supplierRfqs = ($rfqQuery ? $rfqQuery->orderByDesc('id')->get() : collect())->map(fn (SupplierRfq $r) => [
             'id' => $r->rfq_no,
             'f' => $r->factory_code,
             'item' => $r->item_name,
@@ -394,7 +403,7 @@ class KnitKhataDomainService
             ])->values()->all()
             : [];
 
-        $partner = Partner::first();
+        $partner = $user ? Partner::where('user_id', $user->id)->first() : null;
 
         $prodByMachine = $factoryOrderIds->isNotEmpty()
             ? Production::whereIn('subcontract_order_id', $factoryOrderIds)->orderByDesc('id')->get()->groupBy('machine_code')
@@ -405,18 +414,13 @@ class KnitKhataDomainService
                 ->pluck('name', 'machine_assigned')
                 ->toArray()
             : [];
-        $allEmployees = $factoryId
-            ? Employee::where('factory_id', $factoryId)->pluck('name')->toArray()
-            : [];
-        $orderFabrics = $factoryId
-            ? SubcontractOrder::where('factory_id', $factoryId)->pluck('fabric_summary', 'order_no')->toArray()
-            : [];
+        $orderFabrics = $factoryOrdersCollection->pluck('fabric_summary', 'order_no')->toArray();
 
-        $machineList = $machines->map(function ($m, $index) use ($prodByMachine, $assignedEmployees, $allEmployees, $orderFabrics) {
+        $machineList = $machines->map(function ($m) use ($prodByMachine, $assignedEmployees, $orderFabrics) {
             $mcLogs = $prodByMachine->get($m->code);
             $st = strtolower($m->status ?? '');
             $normalizedStatus = str_starts_with($st, 'run') ? 'Running' : ($st === 'down' || $st === 'maint' ? 'Maint' : ($m->broadcast_free ? 'Free' : 'Idle'));
-            $operator = $mcLogs?->last()?->operator_name ?? ($assignedEmployees[$m->code] ?? ($allEmployees[$index % max(1, count($allEmployees))] ?? 'অপারেটর'));
+            $operator = $mcLogs?->last()?->operator_name ?? ($assignedEmployees[$m->code] ?? '—');
             $todayKg = (float) ($mcLogs ? $mcLogs->sum('qty_kg') : 0);
             $orderNo = $m->current_order_no;
             $fabric = $orderNo && isset($orderFabrics[$orderNo]) ? $orderFabrics[$orderNo] : '—';
@@ -478,7 +482,7 @@ class KnitKhataDomainService
                 'id' => $q->qc_no,
                 'date' => $q->date_label,
                 'rollId' => $q->roll_no,
-                'orderId' => $q->order?->order_no ?? 'SC-2610-014',
+                'orderId' => $q->order_no,
                 'fabric' => $q->order?->fabric_summary ?? 'Single Jersey 160 GSM',
                 'dia' => $q->order?->dia_gauge ?? '30" × 24G',
                 'reqGsm' => 160,
@@ -592,17 +596,27 @@ class KnitKhataDomainService
                 'fabric_type' => $p->fabric_type,
                 'dia_gauge' => $p->dia_gauge,
                 'gsm' => $p->gsm,
-                'total_qty_kg' => (float) $p->total_qty_kg,
+                'total_qty_kg' => (float) $p->quantity_kg,
                 'target_rate_tk' => (float) $p->target_rate_tk,
-                'delivery_date' => $p->delivery_date ? $p->delivery_date->format('Y-m-d') : null,
+                'delivery_date' => $p->delivery_deadline?->format('Y-m-d'),
                 'location' => $p->location,
                 'status' => $p->status,
                 'quotations_count' => $p->quotations->count(),
-                'quotations' => $p->quotations,
+                'quotations' => $user ? $p->quotations : [],
             ];
         })->values()->all();
 
+        $vendorFactory = $isVendor && $vendorParties->isNotEmpty()
+            ? $factories->firstWhere('id', $vendorParties->first()->factory_id)
+            : null;
+
         return [
+            'vendor_parties' => $vendorParties->map(fn (Party $p) => [
+                'id' => $p->id,
+                'code' => $p->code,
+                'name' => $p->name,
+                'factory_name' => $factories->firstWhere('id', $p->factory_id)?->name,
+            ])->values()->all(),
             'vendors' => $parties,
             'parties' => $parties->values()->all(),
             'operators' => $operators,
@@ -668,7 +682,14 @@ class KnitKhataDomainService
                 'machinesCount' => $machines->count(),
                 'verified' => true,
                 'rating' => 4.9,
-            ] : null,
+            ] : ($vendorFactory ? [
+                'id' => (string) $vendorFactory->id,
+                'code' => $vendorFactory->code,
+                'name' => $vendorFactory->name,
+                'phone' => $vendorFactory->phone ?? '',
+                'address' => $vendorFactory->address ?? $vendorFactory->area ?? '',
+                'loc' => $vendorFactory->area ?? '',
+            ] : null),
         ];
     }
 }

@@ -28,12 +28,8 @@ class OrderController extends Controller
             'paginate' => ['nullable'],
         ]);
 
-        $factory = $this->resolveActiveFactory($request);
-        if (!$factory) {
-            return $this->success([], 'অর্ডার তালিকা খালি');
-        }
-        $query = SubcontractOrder::with(['lines', 'qcInspections', 'party'])
-            ->where('factory_id', $factory->id);
+        // Factory and vendor rows are isolated by TenantScope.
+        $query = SubcontractOrder::with(['lines', 'qcInspections', 'party']);
 
         if (!empty($validated['search'])) {
             $term = trim($validated['search']);
@@ -189,7 +185,7 @@ class OrderController extends Controller
             'lines' => ['required', 'array', 'min:1'],
         ]);
 
-        if (SubcontractOrder::where('order_no', $validated['id'])->exists()) {
+        if (SubcontractOrder::withoutGlobalScopes()->where('order_no', $validated['id'])->exists()) {
             return $this->error("{$validated['id']} নামে আগেই একটা অর্ডার আছে।", 422);
         }
 

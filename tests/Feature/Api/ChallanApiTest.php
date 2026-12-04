@@ -22,6 +22,7 @@ class ChallanApiTest extends TestCase
             'code' => 'f1',
             'name' => 'রহমান নিটিং',
         ]);
+        $this->actingAsFactory($this->factory);
     }
 
     public function test_can_list_challans(): void

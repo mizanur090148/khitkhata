@@ -21,6 +21,7 @@ class OrdersApiTest extends TestCase
             'code' => 'f1',
             'name' => 'রহমান নিটিং ইন্ডাস্ট্রিজ',
         ]);
+        $this->actingAsFactory($this->factory);
     }
 
     public function test_can_get_orders_list(): void

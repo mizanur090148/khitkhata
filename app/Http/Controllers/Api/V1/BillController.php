@@ -7,6 +7,7 @@ use App\Models\Bill;
 use App\Models\Factory;
 use App\Models\Party;
 use App\Models\SubcontractOrder;
+use App\Support\DocumentNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -35,7 +36,18 @@ class BillController extends Controller
             'order_ids' => ['required', 'array', 'min:1'],
         ]);
 
-        $orders = SubcontractOrder::whereIn('order_no', $validated['order_ids'])->get();
+        $factory = $this->resolveActiveFactory($request);
+        if (!$factory) {
+            return $this->error('অনুগ্রহ করে প্রথমে লগইন করুন।', 401);
+        }
+
+        $orders = SubcontractOrder::whereIn('order_no', $validated['order_ids'])
+            ->where('party_code', $validated['party_code'])
+            ->get();
+        if ($orders->isEmpty()) {
+            return $this->error('এই পার্টির কোনো অর্ডার পাওয়া যায়নি।', 422);
+        }
+
         $lines = $orders->map(fn (SubcontractOrder $o) => [
             'o' => $o->order_no,
             'fab' => $o->fabric_summary . ' ' . $o->gsm,
@@ -43,16 +55,14 @@ class BillController extends Controller
             'rate' => (float) $o->rate_tk,
         ])->values()->all();
 
-        $billSeq = Bill::count() + 1;
-        $jvSeq = Bill::count() + 927;
-        $billNo = 'BL-2610-' . str_pad((string) $billSeq, 3, '0', STR_PAD_LEFT);
-        $jvNo = 'JV-' . str_pad((string) $jvSeq, 4, '0', STR_PAD_LEFT);
+        $billNo = DocumentNumber::next(Bill::class, 'bill_no', 'BL-' . now()->format('ym') . '-', 3);
+        $jvNo = DocumentNumber::next(Bill::class, 'jv_no', 'JV-', 4, 926);
 
         $bill = Bill::create([
             'bill_no' => $billNo,
-            'factory_code' => 'f1',
+            'factory_code' => $factory->code,
             'party_code' => $validated['party_code'],
-            'bill_date' => '2026-10-03',
+            'bill_date' => now()->toDateString(),
             'jv_no' => $jvNo,
             'lines_json' => $lines,
             'payments_json' => [],
@@ -75,7 +85,7 @@ class BillController extends Controller
         $rvNo = $validated['ref'] ?? ('RV-' . str_pad((string) (count($payments) + 931), 4, '0', STR_PAD_LEFT));
 
         $payments[] = [
-            'd' => '2026-10-03',
+            'd' => now()->toDateString(),
             'amt' => (float) $validated['amount'],
             'rv' => $rvNo,
             'mode' => $validated['mode'],

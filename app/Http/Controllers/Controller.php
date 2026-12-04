@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Factory;
+use App\Support\Access;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -14,12 +15,9 @@ abstract class Controller
      */
     protected function resolveActiveFactory(Request $request): ?Factory
     {
-        $user = $request->user('sanctum') ?? $request->user();
-        if ($user && $user->factory_id) {
-            return Factory::find($user->factory_id);
-        }
+        $id = Access::factoryId($request->user('sanctum') ?? $request->user());
 
-        return null;
+        return $id ? Factory::find($id) : null;
     }
 
     protected function success(mixed $data = null, string $message = 'সফল হয়েছে', int $status = 200): JsonResponse

@@ -2,11 +2,15 @@
 
 namespace App\Models;
 
+use App\Traits\BelongsToTenant;
 use Illuminate\Database\Eloquent\Model;
 
 class StoreItem extends Model
 {
+    use BelongsToTenant;
+
     protected $fillable = [
+        'factory_id',
         'item_code',
         'name',
         'category',

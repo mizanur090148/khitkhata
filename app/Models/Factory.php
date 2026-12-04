@@ -15,6 +15,8 @@ class Factory extends Model
         'phone',
         'total_machines',
         'plan_code',
+        'trial_ends_at',
+        'owner_id',
         'billing_cycle',
         'qr_sticker_enabled',
         'last_update_label',
@@ -28,6 +30,7 @@ class Factory extends Model
     {
         return [
             'qr_sticker_enabled' => 'boolean',
+            'trial_ends_at' => 'datetime',
             'ontime_delivery_pct' => 'float',
             'qc_reject_pct' => 'float',
             'settings_json' => 'array',

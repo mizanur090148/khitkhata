@@ -2,22 +2,45 @@
 
 namespace App\Scopes;
 
+use App\Models\Party;
+use App\Models\SubcontractOrder;
+use App\Support\Access;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Scope;
-use Illuminate\Support\Facades\Auth;
 
+/**
+ * Isolation for tables carrying factory_id.
+ * Unauthenticated context (console, seeders, public marketplace) is not filtered;
+ * every portal route requires authentication.
+ */
 class TenantScope implements Scope
 {
-    /**
-     * Apply the scope to a given Eloquent query builder.
-     */
     public function apply(Builder $builder, Model $model): void
     {
-        $user = Auth::user() ?? (Auth::guard('sanctum')->check() ? Auth::guard('sanctum')->user() : null);
-
-        if ($user && !empty($user->factory_id)) {
-            $builder->where($model->getTable() . '.factory_id', $user->factory_id);
+        $user = Access::user();
+        if (!$user) {
+            return;
         }
+
+        $table = $model->getTable();
+
+        if (Access::isVendor($user)) {
+            if ($model instanceof SubcontractOrder) {
+                $builder->whereIn("{$table}.party_id", Access::vendorParties($user)->pluck('id'));
+            } elseif ($model instanceof Party) {
+                $builder->whereIn("{$table}.id", Access::vendorParties($user)->pluck('id'));
+            } else {
+                $builder->whereRaw('1 = 0');
+            }
+
+            return;
+        }
+
+        $factoryId = Access::factoryId($user);
+
+        $factoryId
+            ? $builder->where("{$table}.factory_id", $factoryId)
+            : $builder->whereRaw('1 = 0');
     }
 }

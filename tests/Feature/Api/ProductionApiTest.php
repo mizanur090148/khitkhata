@@ -22,6 +22,7 @@ class ProductionApiTest extends TestCase
             'code' => 'f1',
             'name' => 'রহমান নিটিং',
         ]);
+        $this->actingAsFactory($this->factory);
     }
 
     public function test_can_record_shift_production(): void
