@@ -19,7 +19,7 @@ class SubscriptionService
             'min_machines' => 1,
             'max_machines' => 10,
             'monthly_price' => 1000,
-            'annual_price' => 10000, // 2 months free
+            'annual_price' => 10800, // 12 months less 10%
             'features' => [
                 'orders' => true,
                 'production' => true,
@@ -39,7 +39,7 @@ class SubscriptionService
             'min_machines' => 11,
             'max_machines' => 25,
             'monthly_price' => 1500,
-            'annual_price' => 15000,
+            'annual_price' => 16200,
             'features' => [
                 'orders' => true,
                 'production' => true,
@@ -58,9 +58,9 @@ class SubscriptionService
             'code' => 'p',
             'name' => 'প্রো',
             'min_machines' => 26,
-            'max_machines' => 60,
-            'monthly_price' => 2500,
-            'annual_price' => 25000,
+            'max_machines' => 50,
+            'monthly_price' => 2000,
+            'annual_price' => 21600,
             'features' => [
                 'orders' => true,
                 'production' => true,
@@ -80,10 +80,10 @@ class SubscriptionService
         self::PLAN_ENTERPRISE => [
             'code' => 'e',
             'name' => 'এন্টারপ্রাইজ',
-            'min_machines' => 61,
+            'min_machines' => 51,
             'max_machines' => 9999,
-            'monthly_price' => 4000,
-            'annual_price' => 40000,
+            'monthly_price' => 2500,
+            'annual_price' => 27000,
             'features' => [
                 'orders' => true,
                 'production' => true,
@@ -114,7 +114,7 @@ class SubscriptionService
         if ($count <= 25) {
             return self::PLAN_GROWTH;
         }
-        if ($count <= 60) {
+        if ($count <= 50) {
             return self::PLAN_PRO;
         }
         return self::PLAN_ENTERPRISE;
