@@ -13,6 +13,7 @@ use App\Models\Production;
 use App\Models\QcInspection;
 use App\Models\SubcontractOrder;
 use App\Support\DocumentNumber;
+use App\Support\ProductionLimit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -31,6 +32,7 @@ class ProductionController extends Controller
             'qty_kg' => ['required', 'numeric', 'min:0.1'],
             'rolls_count' => ['nullable', 'integer', 'min:0'],
             'roll_weights' => ['nullable', 'array'],
+            'roll_weights.*' => ['numeric', 'min:0'],
             'yarn_lot' => ['nullable', 'string'],
             'fault_code' => ['nullable', 'string'],
             'fault_desc' => ['nullable', 'string'],
@@ -40,8 +42,16 @@ class ProductionController extends Controller
         $userId = $request->user()->id;
 
         return DB::transaction(function () use ($validated, $order, $userId) {
+            $order = SubcontractOrder::with('lines')->lockForUpdate()->findOrFail($order->id);
             $kg = (float) $validated['qty_kg'];
             $rollWeights = $validated['roll_weights'] ?? [];
+
+            $newQty = max($kg, (float) array_sum($rollWeights));
+            if ($error = ProductionLimit::violation($order, [(int) $validated['placement_index'] => $newQty])) {
+                return $this->error($error, 422);
+            }
+            $order->startIfWaiting();
+
             $rollsCount = !empty($rollWeights) ? count($rollWeights) : (int) ($validated['rolls_count'] ?? 1);
 
             $order->increment('done_kg', $kg);
@@ -136,18 +146,41 @@ class ProductionController extends Controller
             'date_label' => ['nullable', 'string'],
             'shift' => ['required', 'string'],
             'rows' => ['required', 'array'],
+            'rows.*.placement_index' => ['nullable', 'integer', 'min:0'],
+            'rows.*.qty_kg' => ['nullable', 'numeric', 'min:0'],
+            'rows.*.rolls' => ['nullable', 'array'],
+            'rows.*.rolls.*.kg' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $order = SubcontractOrder::with(['lines', 'party'])->where('order_no', $validated['order_no'])->firstOrFail();
         $dateLabel = $validated['date_label'] ?? (!empty($validated['date']) ? date('d M', strtotime($validated['date'])) : date('d M'));
         $shift = $validated['shift'];
         $userId = $request->user()->id;
+        $rows = $request->input('rows');
 
-        return DB::transaction(function () use ($validated, $order, $dateLabel, $shift, $userId) {
+        return DB::transaction(function () use ($rows, $order, $dateLabel, $shift, $userId) {
+            $order = SubcontractOrder::with(['lines', 'party'])->lockForUpdate()->findOrFail($order->id);
+
+            // Check the whole shift before saving anything; several machines can work on the same line.
+            $additions = [];
+            foreach ($rows as $r) {
+                $pl = (int) ($r['placement_index'] ?? 0);
+                $rollSum = array_sum(array_map(fn ($rd) => (float) ($rd['kg'] ?? 0), $r['rolls'] ?? []));
+                $qty = (float) ($r['qty_kg'] ?? 0);
+                // Flat knit quantity is in pieces, roll weights do not apply to it.
+                $additions[$pl] = ($additions[$pl] ?? 0) + (!empty($r['flat']) ? $qty : max($qty, $rollSum));
+            }
+            if ($error = ProductionLimit::violation($order, $additions)) {
+                return $this->error($error, 422);
+            }
+            if (array_sum($additions) > 0) {
+                $order->startIfWaiting();
+            }
+
             $createdRolls = [];
             $totalShiftKg = 0;
 
-            foreach ($validated['rows'] as $r) {
+            foreach ($rows as $r) {
                 $pl = (int) ($r['placement_index'] ?? 0);
                 $machine = $r['machine_code'] ?? 'M-01';
                 $isFlat = !empty($r['flat']);

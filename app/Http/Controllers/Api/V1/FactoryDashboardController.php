@@ -16,6 +16,7 @@ use App\Models\QcInspection;
 use App\Models\Quotation;
 use App\Models\SubcontractOrder;
 use App\Models\SubcontractPost;
+use App\Support\ProductionLimit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -429,11 +430,16 @@ class FactoryDashboardController extends Controller
                 ->first();
 
             $orderNo = $validated['order_no'] ?? ($machine ? $machine->current_order_no : null);
-            $order = $orderNo ? SubcontractOrder::where('factory_id', $factory->id)->where('order_no', $orderNo)->first() : null;
+            $order = $orderNo ? SubcontractOrder::with('lines')->where('factory_id', $factory->id)->where('order_no', $orderNo)->lockForUpdate()->first() : null;
 
             if (! $order) {
                 return $this->error('প্রোডাকশন এন্ট্রির জন্য একটি সঠিক অর্ডার নির্বাচন করুন।', 422);
             }
+
+            if ($error = ProductionLimit::violation($order, [0 => (float) $validated['net_kg']])) {
+                return $this->error($error, 422);
+            }
+            $order->startIfWaiting();
 
             // 1. Create Production
             $employeeId = Employee::where('name', $validated['operator_name'])->value('id');
@@ -475,8 +481,9 @@ class FactoryDashboardController extends Controller
                 ]);
             }
 
-            // 3. Update order knitted kg
+            // 3. Update order and line knitted kg
             $order->increment('done_kg', $validated['net_kg']);
+            $order->lines->first()?->increment('done_qty', $validated['net_kg']);
 
             // 4. Update machine current status
             if ($machine) {

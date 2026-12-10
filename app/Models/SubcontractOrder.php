@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\OrderStatus;
 use App\Traits\BelongsToTenant;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -63,6 +64,17 @@ class SubcontractOrder extends Model
             'yarn_returns_json' => 'array',
             'yarn_requests_json' => 'array',
         ];
+    }
+
+    /** An order stops waiting for yarn once yarn arrives or knitting is recorded. */
+    public function startIfWaiting(): void
+    {
+        if (in_array(strtolower((string) $this->status), ['wait', 'pending'], true)) {
+            $this->update([
+                'status' => OrderStatus::RUNNING->value,
+                'start_label' => now()->format('d M'),
+            ]);
+        }
     }
 
     public function factory(): BelongsTo

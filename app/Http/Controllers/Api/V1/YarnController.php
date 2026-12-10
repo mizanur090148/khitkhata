@@ -34,6 +34,7 @@ class YarnController extends Controller
             'kg' => (float) $validated['kg'],
         ];
         $order->update(['yarn_in_json' => $yarnIn]);
+        $order->startIfWaiting();
 
         return $this->success($order, "{$order->order_no}-এ সুতা যোগ হয়েছে");
     }

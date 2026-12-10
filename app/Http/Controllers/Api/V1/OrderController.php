@@ -227,19 +227,6 @@ class OrderController extends Controller
 
             $lines = $validated['lines'];
             $allMachines = collect($lines)->pluck('machines')->flatten()->unique()->values()->all();
-            $yarnIn = [];
-            foreach ($lines as $line) {
-                foreach ($line['yarns'] ?? [] as $y) {
-                    $yarnIn[] = [
-                        'count' => $y['count'] ?? '—',
-                        'spinner' => $y['brand'] ?? '—',
-                        'lot' => $y['lot'] ?? 'অপেক্ষমাণ',
-                        'bags' => 0,
-                        'kg' => 0,
-                    ];
-                }
-            }
-
             $l0 = $lines[0];
             $status = (!empty($allMachines) && !empty($validated['yarn_received_date'])) ? 'run' : 'wait';
 
@@ -268,7 +255,8 @@ class OrderController extends Controller
                 'delivery_due_date' => ($validated['delivery_due'] ?? null) ?: null,
                 'machines_json' => $allMachines,
                 'challans_json' => [],
-                'yarn_in_json' => $yarnIn,
+                // Filled by yarn receive entries; ordered yarn specs live on the lines.
+                'yarn_in_json' => [],
                 'week_prod_json' => [0, 0, 0, 0, 0, 0, 0],
             ]);
 
